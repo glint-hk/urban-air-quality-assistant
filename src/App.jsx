@@ -28,6 +28,13 @@ export default function App() {
 
   const t = useMemo(() => TRANSLATIONS[lang] || TRANSLATIONS.en, [lang])
 
+  // Obsidian theme is always dark; high contrast layers a stricter pure-black variant on top.
+  useEffect(() => {
+    document.documentElement.classList.add('dark')
+    document.documentElement.classList.toggle('hc', highContrast)
+    document.documentElement.lang = lang
+  }, [highContrast, lang])
+
   // Announce helper for screen-readers
   const announce = (msg) => {
     setAnnouncement(msg)
@@ -64,7 +71,7 @@ export default function App() {
   }, [aqData, sensitivity, activity, timeWindow])
 
   return (
-    <div className={`min-h-screen transition-colors ${highContrast ? 'dark bg-slate-950 text-white' : 'bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100'}`}>
+    <div className={`min-h-screen transition-colors ${highContrast ? 'bg-black text-white' : 'text-slate-100'}`}>
       <A11yAnnouncer message={announcement} />
 
       <Header
@@ -81,7 +88,7 @@ export default function App() {
         t={t}
       />
 
-      <main id="main-content" className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+      <main id="main-content" className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-6">
         {/* Top Controls: Location & User Profile */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-5 space-y-6">
@@ -155,9 +162,9 @@ export default function App() {
         </section>
 
         {/* Footer & Disclaimer */}
-        <footer className="pt-6 pb-8 border-t border-slate-200 dark:border-slate-800 text-center text-xs text-slate-500 dark:text-slate-400 space-y-1">
+        <footer className="pt-8 pb-10 border-t border-slate-200 dark:border-slate-800 text-center text-xs text-slate-500 dark:text-slate-400 space-y-2">
           <p>{t.disclaimer}</p>
-          <p className="text-[11px] text-slate-400 dark:text-slate-500">
+          <p className="eyebrow">
             Data powered by Open-Meteo Air Quality & Geocoding • Grounded by Google Gemini AI
           </p>
         </footer>

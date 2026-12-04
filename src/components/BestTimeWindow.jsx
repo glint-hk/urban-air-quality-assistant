@@ -8,9 +8,9 @@ export default function BestTimeWindow({ bestTimeWindow, forecast = [], t, lang 
   const nextHours = forecast.slice(0, 12)
 
   return (
-    <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm transition-colors">
+    <div className="bg-white dark:bg-slate-900 surface rounded-[24px] p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm transition-colors">
       <div className="flex items-center justify-between gap-2 mb-3">
-        <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+        <h3 className="font-display text-[22px] leading-none font-normal text-slate-800 dark:text-slate-200 flex items-center gap-2">
           <Clock className="w-4 h-4 text-teal-600" aria-hidden="true" />
           {t.bestTimeTitle}
         </h3>

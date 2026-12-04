@@ -85,7 +85,7 @@ export default function LocationSelector({ currentLocation, onSelectLocation, t,
   }
 
   return (
-    <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm transition-colors">
+    <div className="bg-white dark:bg-slate-900 surface rounded-[24px] p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm transition-colors">
       <div className="flex items-center justify-between gap-2 mb-3">
         <label htmlFor="city-search" className="text-sm font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
           <MapPin className="w-4 h-4 text-teal-600" aria-hidden="true" />
@@ -169,7 +169,7 @@ export default function LocationSelector({ currentLocation, onSelectLocation, t,
             onClick={() => handleSelect(c)}
             className={`text-xs px-2.5 py-1 rounded-lg border transition-all ${
               currentLocation?.name === c.name
-                ? 'bg-teal-600 text-white border-teal-600 shadow-xs'
+                ? 'btn-gold border-transparent'
                 : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-teal-400'
             }`}
           >

@@ -76,16 +76,16 @@ export default function AIAssistantChat({
   }
 
   return (
-    <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm transition-colors space-y-4">
+    <div className="bg-white dark:bg-slate-900 surface rounded-[24px] p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm transition-colors space-y-4">
       <div className="flex items-center justify-between">
         <div className="flex items-center space-x-2">
-          <div className="w-8 h-8 rounded-lg bg-teal-600 text-white flex items-center justify-center">
+          <div className="w-8 h-8 rounded-full border border-teal-500/40 bg-slate-950 text-teal-400 flex items-center justify-center shadow-[0_0_18px_-4px_rgba(214,182,112,0.5)]">
             <Bot className="w-5 h-5" aria-hidden="true" />
           </div>
           <div>
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+            <h3 className="font-display text-[22px] leading-none font-normal text-slate-900 dark:text-white flex items-center gap-2">
               {t.aiAdvisorTitle}
-              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
+              <span className="font-mono text-[10px] uppercase tracking-[0.16em] px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/70 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
                 Grounded
               </span>
             </h3>
@@ -140,7 +140,7 @@ export default function AIAssistantChat({
         <button
           type="submit"
           disabled={loading || !question.trim()}
-          className="px-4 py-2 rounded-xl text-sm font-semibold bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white flex items-center gap-1.5 transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+          className="btn-gold px-5 py-2 rounded-full text-sm font-semibold disabled:opacity-50 flex items-center gap-1.5 transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
         >
           {loading ? (
             <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />

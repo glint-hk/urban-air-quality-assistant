@@ -41,12 +41,12 @@ export default function VerdictCard({ decision, t, lang, highContrast }) {
     <div
       role="region"
       aria-labelledby="verdict-heading"
-      className={`rounded-2xl p-5 sm:p-6 border shadow-sm transition-all bg-white dark:bg-slate-900 ${current.cardBorder}`}
+      className={`rounded-[24px] p-6 sm:p-7 border transition-all bg-white dark:bg-slate-900 surface ${current.cardBorder}`}
     >
       {/* Top Banner with Verdict and AQI */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-5 border-b border-slate-100 dark:border-slate-800">
         <div className="flex items-center space-x-3.5">
-          <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 shadow-sm ${current.bgColor}`}>
+          <div className={`w-14 h-14 rounded-full flex items-center justify-center shrink-0 shadow-[0_10px_30px_-10px_rgba(0,0,0,0.8)] ring-4 ring-white/5 ${current.bgColor}`}>
             <VerdictIcon className="w-8 h-8" aria-hidden="true" />
           </div>
           <div>
@@ -58,19 +58,19 @@ export default function VerdictCard({ decision, t, lang, highContrast }) {
                 Risk: {riskLevel.toUpperCase()}
               </span>
             </div>
-            <h3 id="verdict-heading" className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white mt-0.5">
+            <h3 id="verdict-heading" className="font-display text-3xl sm:text-[2.6rem] leading-[1.02] text-slate-900 dark:text-white mt-2">
               {lang === 'hi' ? verdictHindi : verdictTitle}
             </h3>
           </div>
         </div>
 
         {/* Big AQI Badge */}
-        <div className="flex items-baseline space-x-2 bg-slate-50 dark:bg-slate-800/80 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700">
+        <div className="flex items-center gap-4 bg-slate-50 dark:bg-slate-950/70 px-5 py-3.5 rounded-2xl border border-slate-200 dark:border-slate-700">
           <div className="text-right">
-            <span className="text-xs uppercase text-slate-500 dark:text-slate-400 block font-semibold">Current AQI</span>
-            <span className="text-xs text-slate-600 dark:text-slate-300 font-medium">{category}</span>
+            <span className="eyebrow block whitespace-nowrap">Current AQI</span>
+            <span className="text-xs text-slate-600 dark:text-slate-300 font-medium mt-1 block">{category}</span>
           </div>
-          <div className="text-3xl font-black text-slate-900 dark:text-white tracking-tight">
+          <div className="font-display text-6xl leading-none text-slate-900 dark:text-white">
             {aqi}
           </div>
         </div>
@@ -78,8 +78,8 @@ export default function VerdictCard({ decision, t, lang, highContrast }) {
 
       {/* Logical Decision Reasons */}
       <div className="py-4 border-b border-slate-100 dark:border-slate-800">
-        <h4 className="text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-          <Sparkles className="w-3.5 h-3.5 text-teal-600" aria-hidden="true" />
+        <h4 className="eyebrow mb-3 flex items-center gap-1.5">
+          <Sparkles className="w-3.5 h-3.5 text-teal-500" aria-hidden="true" />
           {t.reasonsTitle}
         </h4>
         <ul className="space-y-1.5 text-sm text-slate-700 dark:text-slate-300">
@@ -95,7 +95,7 @@ export default function VerdictCard({ decision, t, lang, highContrast }) {
       {/* Actionable Prescriptions: Mask & Ventilation */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-4">
         {/* Mask Advisory Card */}
-        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60">
+        <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-700/60">
           <div className="flex items-center gap-2 mb-1.5">
             <Shield className="w-4 h-4 text-teal-600" aria-hidden="true" />
             <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
@@ -111,7 +111,7 @@ export default function VerdictCard({ decision, t, lang, highContrast }) {
         </div>
 
         {/* Ventilation Advisory Card */}
-        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60">
+        <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-700/60">
           <div className="flex items-center gap-2 mb-1.5">
             <Wind className="w-4 h-4 text-teal-600" aria-hidden="true" />
             <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">

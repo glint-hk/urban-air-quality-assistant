@@ -22,8 +22,8 @@ export default function UserProfileForm({
   }
 
   return (
-    <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm transition-colors space-y-4">
-      <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+    <div className="bg-white dark:bg-slate-900 surface rounded-[24px] p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm transition-colors space-y-4">
+      <h2 className="font-display text-[22px] leading-none font-normal text-slate-800 dark:text-slate-200 flex items-center gap-2">
         <Activity className="w-4 h-4 text-teal-600" aria-hidden="true" />
         {t.userProfileSection}
       </h2>
@@ -112,7 +112,7 @@ export default function UserProfileForm({
               onClick={() => setTimeWindow(item.id)}
               className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition-all ${
                 timeWindow === item.id
-                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-transparent shadow-xs'
+                  ? 'btn-gold border-transparent'
                   : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
               }`}
             >
