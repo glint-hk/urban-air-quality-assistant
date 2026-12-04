@@ -4,3 +4,12 @@ dist
 .env.local
 .DS_Store
 coverage
+
+# Env files other than the committed example
+.env.*
+!.env.example
+
+# Logs / tooling
+*.log
+.vercel
+.claude/
