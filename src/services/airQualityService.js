@@ -1,10 +1,10 @@
 /**
  * Air Quality and Geocoding Service.
  * Default provider: Open-Meteo Air Quality & Geocoding API (Free, global, no API key required).
- * Includes resilient fallbacks and coordinates caching.
+ * If live data can't be loaded this throws: invented numbers must never reach a health verdict.
  */
 
-import { calculateAqiFromPollutants } from '../engine/aqiCalculators.js'
+import { calculateAqiFromPollutants, reading } from '../engine/aqiCalculators.js'
 
 // Predefined major urban centers for instant quick-selection
 export const POPULAR_CITIES = [
@@ -20,12 +20,12 @@ export const POPULAR_CITIES = [
 /**
  * Searches locations using Open-Meteo Geocoding API
  */
-export async function searchLocations(query) {
+export async function searchLocations(query, signal) {
   if (!query || query.trim().length < 2) return []
 
   try {
     const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query.trim())}&count=6&language=en&format=json`
-    const res = await fetch(url)
+    const res = await fetch(url, { signal })
     if (!res.ok) throw new Error('Geocoding request failed')
     const data = await res.json()
 
@@ -40,12 +40,13 @@ export async function searchLocations(query) {
       countryCode: r.country_code || '',
       lat: r.latitude,
       lon: r.longitude,
-      display: `${r.name}${r.admin1 ? `, ${r.admin1}` : ''}, ${r.country || ''}`,
+      display: [r.name, r.admin1, r.country].filter((x, i, all) => x && all.indexOf(x) === i).join(', '),
     }))
   } catch (err) {
+    if (signal?.aborted) return []
     console.warn('Geocoding fetch failed, falling back to local matches:', err)
     // Local filter fallback
-    const q = query.toLowerCase()
+    const q = query.trim().toLowerCase()
     return POPULAR_CITIES.filter((c) =>
       c.name.toLowerCase().includes(q) || c.country.toLowerCase().includes(q)
     ).map((c) => ({
@@ -55,118 +56,76 @@ export async function searchLocations(query) {
   }
 }
 
-/**
- * Fetches real-time air quality and 24h hourly forecast
- */
-export async function fetchAirQualityData(lat, lon) {
-  try {
-    const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=us_aqi,pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone&hourly=us_aqi,pm10,pm2_5,ozone,nitrogen_dioxide&forecast_days=2&timezone=auto`
-    
-    const res = await fetch(url, { signal: AbortSignal.timeout(10000) })
-    if (!res.ok) throw new Error(`Open-Meteo API returned status ${res.status}`)
-    const data = await res.json()
+const round1 = (v) => {
+  const n = reading(v)
+  return n === null ? null : Math.round(n * 10) / 10
+}
 
-    const current = data.current || {}
-    const hourly = data.hourly || {}
+/** The reported US AQI, else one worked out from particles, else null. */
+function aqiOf(reported, pm2_5, pm10) {
+  const direct = reading(reported)
+  if (direct !== null) return Math.round(direct)
+  return reading(pm2_5) === null && reading(pm10) === null ? null : calculateAqiFromPollutants({ pm2_5, pm10 })
+}
 
-    // Extract current pollutant metrics
-    const pm2_5 = current.pm2_5 ?? 0
-    const pm10 = current.pm10 ?? 0
-    const o3 = current.ozone ?? 0
-    const no2 = current.nitrogen_dioxide ?? 0
-    const so2 = current.sulphur_dioxide ?? 0
-    const co = current.carbon_monoxide ? (current.carbon_monoxide / 1000).toFixed(2) : 0 // mg/m³
+/** Turns Open-Meteo's answer into what the app uses. Missing readings stay null. */
+export function parseAirQuality(data) {
+  const current = data?.current || {}
+  const hourly = data?.hourly || {}
+  const times = Array.isArray(hourly.time) ? hourly.time : []
 
-    // Calculate AQI or use reported US AQI
-    const rawAqi = current.us_aqi ?? calculateAqiFromPollutants({ pm2_5, pm10 })
+  const aqi = aqiOf(current.us_aqi, current.pm2_5, current.pm10)
+  if (aqi === null) throw new Error('No air quality reading for this place')
 
-    // Process hourly forecast for the next 24 hours
-    const forecast = []
-    if (hourly.time && Array.isArray(hourly.time)) {
-      const nowIso = new Date().toISOString()
-      // find nearest hour index
-      let startIndex = 0
-      for (let i = 0; i < hourly.time.length; i++) {
-        if (hourly.time[i] >= nowIso.slice(0, 13)) {
-          startIndex = i
-          break
-        }
-      }
+  // Both are local to the place, so "this hour" is a plain text comparison
+  const thisHour = String(current.time || '').slice(0, 13)
+  const start = Math.max(0, times.findIndex((time) => time.slice(0, 13) >= thisHour))
 
-      for (let i = startIndex; i < Math.min(startIndex + 24, hourly.time.length); i++) {
-        const hTime = hourly.time[i]
-        const hAqi = hourly.us_aqi?.[i] ?? calculateAqiFromPollutants({
-          pm2_5: hourly.pm2_5?.[i],
-          pm10: hourly.pm10?.[i],
-        })
-        forecast.push({
-          time: hTime,
-          aqi: Math.round(hAqi),
-          pm2_5: hourly.pm2_5?.[i] ?? 0,
-          pm10: hourly.pm10?.[i] ?? 0,
-          o3: hourly.ozone?.[i] ?? 0,
-          no2: hourly.nitrogen_dioxide?.[i] ?? 0,
-        })
-      }
-    }
+  const forecast = times.slice(start, start + 24).flatMap((time, n) => {
+    const i = start + n
+    const hourAqi = aqiOf(hourly.us_aqi?.[i], hourly.pm2_5?.[i], hourly.pm10?.[i])
+    if (hourAqi === null) return []
+    return [{
+      time,
+      aqi: hourAqi,
+      pm2_5: round1(hourly.pm2_5?.[i]),
+      pm10: round1(hourly.pm10?.[i]),
+      o3: round1(hourly.ozone?.[i]),
+      no2: round1(hourly.nitrogen_dioxide?.[i]),
+    }]
+  })
 
-    return {
-      aqi: Math.round(rawAqi),
-      pollutants: {
-        pm2_5: Math.round(pm2_5 * 10) / 10,
-        pm10: Math.round(pm10 * 10) / 10,
-        o3: Math.round(o3 * 10) / 10,
-        no2: Math.round(no2 * 10) / 10,
-        so2: Math.round(so2 * 10) / 10,
-        co: Number(co),
-      },
-      forecast,
-      provider: 'Open-Meteo Worldwide Air Quality',
-      updatedAt: current.time || new Date().toISOString(),
-    }
-  } catch (err) {
-    console.error('Failed to fetch live air quality data:', err)
-    // Fallback simulated data for high resilience
-    return generateFallbackAirQualityData()
+  const co = reading(current.carbon_monoxide)
+  return {
+    aqi,
+    pollutants: {
+      pm2_5: round1(current.pm2_5),
+      pm10: round1(current.pm10),
+      o3: round1(current.ozone),
+      no2: round1(current.nitrogen_dioxide),
+      so2: round1(current.sulphur_dioxide),
+      co: co === null ? null : Math.round(co / 10) / 100, // mg/m³
+    },
+    forecast,
+    updatedAt: current.time || null,
+    zone: data?.timezone_abbreviation || '',
   }
 }
 
-/**
- * Resilient fallback generator in case network is disconnected
- */
-function generateFallbackAirQualityData() {
-  const baseAqi = 112
-  const now = new Date()
-  const forecast = []
-
-  for (let i = 0; i < 24; i++) {
-    const d = new Date(now.getTime() + i * 3600 * 1000)
-    // Diurnal cycle: cleaner afternoon, dirtier night/morning
-    const hour = d.getHours()
-    const variance = (hour >= 13 && hour <= 16) ? -40 : (hour >= 6 && hour <= 9) ? 35 : 0
-    const aqi = Math.max(30, Math.min(220, baseAqi + variance))
-    forecast.push({
-      time: d.toISOString(),
-      aqi,
-      pm2_5: Math.round(aqi * 0.45),
-      pm10: Math.round(aqi * 0.8),
-      o3: 45,
-      no2: 30,
-    })
-  }
-
-  return {
-    aqi: baseAqi,
-    pollutants: {
-      pm2_5: 42.5,
-      pm10: 88.0,
-      o3: 45.0,
-      no2: 32.0,
-      so2: 12.0,
-      co: 0.8,
-    },
-    forecast,
-    provider: 'Simulated Air Quality (Offline Mode)',
-    updatedAt: now.toISOString(),
-  }
+/** Current air quality and the next 24 hours for a place. Throws if it can't be had. */
+export async function fetchAirQualityData(lat, lon, signal) {
+  const params = new URLSearchParams({
+    latitude: lat,
+    longitude: lon,
+    current: 'us_aqi,pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone',
+    hourly: 'us_aqi,pm10,pm2_5,ozone,nitrogen_dioxide',
+    forecast_days: '3',
+    timezone: 'auto',
+  })
+  const timeout = AbortSignal.timeout(10_000)
+  const res = await fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?${params}`, {
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  })
+  if (!res.ok) throw new Error(`Open-Meteo returned status ${res.status}`)
+  return parseAirQuality(await res.json())
 }

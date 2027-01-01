@@ -2,52 +2,53 @@
  * US EPA AQI & WHO standard pollutant calculation utilities.
  */
 
-// Breakpoints for PM2.5 (µg/m³), PM10 (µg/m³), O3 (µg/m³), NO2 (µg/m³)
-const PM25_BREAKPOINTS = [
-  { cLow: 0.0, cHigh: 12.0, iLow: 0, iHigh: 50 },
-  { cLow: 12.1, cHigh: 35.4, iLow: 51, iHigh: 100 },
-  { cLow: 35.5, cHigh: 55.4, iLow: 101, iHigh: 150 },
-  { cLow: 55.5, cHigh: 150.4, iLow: 151, iHigh: 200 },
-  { cLow: 150.5, cHigh: 250.4, iLow: 201, iHigh: 300 },
-  { cLow: 250.5, cHigh: 500.4, iLow: 301, iHigh: 500 },
-]
+// US EPA breakpoints, 24-hour averages in µg/m³. PM2.5 follows the May 2024 revision.
+// `step` is the precision EPA truncates to first, so no reading can fall between two bands.
+const PM25 = {
+  step: 10,
+  bands: [
+    { cLow: 0.0, cHigh: 9.0, iLow: 0, iHigh: 50 },
+    { cLow: 9.1, cHigh: 35.4, iLow: 51, iHigh: 100 },
+    { cLow: 35.5, cHigh: 55.4, iLow: 101, iHigh: 150 },
+    { cLow: 55.5, cHigh: 125.4, iLow: 151, iHigh: 200 },
+    { cLow: 125.5, cHigh: 225.4, iLow: 201, iHigh: 300 },
+    { cLow: 225.5, cHigh: 325.4, iLow: 301, iHigh: 500 },
+  ],
+}
 
-const PM10_BREAKPOINTS = [
-  { cLow: 0, cHigh: 54, iLow: 0, iHigh: 50 },
-  { cLow: 55, cHigh: 154, iLow: 51, iHigh: 100 },
-  { cLow: 155, cHigh: 254, iLow: 101, iHigh: 150 },
-  { cLow: 255, cHigh: 354, iLow: 151, iHigh: 200 },
-  { cLow: 355, cHigh: 424, iLow: 201, iHigh: 300 },
-  { cLow: 425, cHigh: 604, iLow: 301, iHigh: 500 },
-]
+const PM10 = {
+  step: 1,
+  bands: [
+    { cLow: 0, cHigh: 54, iLow: 0, iHigh: 50 },
+    { cLow: 55, cHigh: 154, iLow: 51, iHigh: 100 },
+    { cLow: 155, cHigh: 254, iLow: 101, iHigh: 150 },
+    { cLow: 255, cHigh: 354, iLow: 151, iHigh: 200 },
+    { cLow: 355, cHigh: 424, iLow: 201, iHigh: 300 },
+    { cLow: 425, cHigh: 604, iLow: 301, iHigh: 500 },
+  ],
+}
 
-/**
- * Linear interpolation to calculate sub-index for a concentration
- */
-function calculateSubIndex(concentration, breakpoints) {
-  if (concentration === null || concentration === undefined || isNaN(concentration) || concentration < 0) {
-    return 0
-  }
-  for (const bp of breakpoints) {
-    if (concentration >= bp.cLow && concentration <= bp.cHigh) {
-      return Math.round(
-        ((bp.iHigh - bp.iLow) / (bp.cHigh - bp.cLow)) * (concentration - bp.cLow) + bp.iLow
-      )
-    }
-  }
-  // Exceeding max breakpoint
-  const last = breakpoints[breakpoints.length - 1]
-  if (concentration > last.cHigh) {
-    return 500
-  }
-  return 0
+/** A reading as a number, or null when it is missing or impossible. Never turns "unknown" into 0. */
+export function reading(value) {
+  if (value === null || value === undefined || value === '') return null
+  const n = Number(value)
+  return Number.isFinite(n) && n >= 0 ? n : null
+}
+
+function calculateSubIndex(concentration, { step, bands }) {
+  const raw = reading(concentration)
+  if (raw === null) return 0
+  const c = Math.floor(raw * step + 1e-9) / step
+  const band = bands.find((b) => c <= b.cHigh)
+  if (!band) return 500
+  return Math.round(((band.iHigh - band.iLow) / (band.cHigh - band.cLow)) * (c - band.cLow) + band.iLow)
 }
 
 export function calculateAqiFromPollutants(pollutants = {}) {
   const safe = pollutants || {}
-  const pm25Sub = calculateSubIndex(safe.pm2_5, PM25_BREAKPOINTS)
-  const pm10Sub = calculateSubIndex(safe.pm10, PM10_BREAKPOINTS)
-  
+  const pm25Sub = calculateSubIndex(safe.pm2_5, PM25)
+  const pm10Sub = calculateSubIndex(safe.pm10, PM10)
+
   // If provided directly via API, use max of calculated or provided
   const directAqi = Number(safe.aqi) || 0
   return Math.max(pm25Sub, pm10Sub, directAqi)
@@ -58,6 +59,7 @@ export function getAqiCategory(aqi) {
   if (val <= 50) {
     return {
       category: 'Good',
+      hindiCategory: 'अच्छी',
       level: 1,
       color: '#10B981', // Emerald
       textColor: 'text-emerald-700 dark:text-emerald-300',
@@ -70,6 +72,7 @@ export function getAqiCategory(aqi) {
   if (val <= 100) {
     return {
       category: 'Moderate',
+      hindiCategory: 'मध्यम',
       level: 2,
       color: '#F59E0B', // Amber
       textColor: 'text-amber-700 dark:text-amber-300',
@@ -82,6 +85,7 @@ export function getAqiCategory(aqi) {
   if (val <= 150) {
     return {
       category: 'Unhealthy for Sensitive Groups',
+      hindiCategory: 'संवेदनशील समूहों के लिए अस्वास्थ्यकर',
       level: 3,
       color: '#F97316', // Orange
       textColor: 'text-orange-700 dark:text-orange-300',
@@ -94,6 +98,7 @@ export function getAqiCategory(aqi) {
   if (val <= 200) {
     return {
       category: 'Unhealthy',
+      hindiCategory: 'अस्वास्थ्यकर',
       level: 4,
       color: '#EF4444', // Red
       textColor: 'text-red-700 dark:text-red-300',
@@ -106,6 +111,7 @@ export function getAqiCategory(aqi) {
   if (val <= 300) {
     return {
       category: 'Very Unhealthy',
+      hindiCategory: 'बहुत अस्वास्थ्यकर',
       level: 5,
       color: '#8B5CF6', // Purple
       textColor: 'text-purple-700 dark:text-purple-300',
@@ -117,6 +123,7 @@ export function getAqiCategory(aqi) {
   }
   return {
     category: 'Hazardous',
+      hindiCategory: 'खतरनाक',
     level: 6,
     color: '#881337', // Deep Maroon/Rose 900
     textColor: 'text-rose-900 dark:text-rose-200',

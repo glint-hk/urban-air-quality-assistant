@@ -15,299 +15,288 @@
  * - Transparent explanation of reasons
  */
 
-import { getAqiCategory } from './aqiCalculators.js'
+import { getAqiCategory, reading } from './aqiCalculators.js'
 
-// Activity risk factors (exertion and inhalation multipliers)
+// Activity risk factors
 export const ACTIVITY_PROFILES = {
   running: {
     name: 'Running / High Cardio',
     hindiName: 'दौड़ना / भारी व्यायाम',
-    exertionMultiplier: 1.6, // Inhalation rate increases 4-8x during cardio
     ventilationConcern: false,
     childFocused: false,
   },
   commute: {
     name: 'Commuting / Walking',
     hindiName: 'सड़क पर चलना / आवागमन',
-    exertionMultiplier: 1.1,
     ventilationConcern: false,
     childFocused: false,
   },
   outdoor_work: {
     name: 'Outdoor Work (Prolonged)',
     hindiName: 'लंबे समय तक बाहर काम',
-    exertionMultiplier: 1.4, // Long cumulative exposure
     ventilationConcern: false,
     childFocused: false,
   },
   ventilation: {
     name: 'Window Ventilation',
     hindiName: 'घर की खिड़कियां खोलना',
-    exertionMultiplier: 0.5,
     ventilationConcern: true,
     childFocused: false,
   },
   child_play: {
     name: 'Child Park / Playground Play',
     hindiName: 'बच्चों का पार्क / खेल',
-    exertionMultiplier: 1.4,
     ventilationConcern: false,
     childFocused: true,
   },
   general_outdoor: {
     name: 'General Outdoor Leisure',
     hindiName: 'सामान्य बाहर घूमना',
-    exertionMultiplier: 1.0,
     ventilationConcern: false,
     childFocused: false,
   },
 }
 
-// Health sensitivities with risk multiplier and specific triggers
+// Health sensitivities and their specific triggers
 export const SENSITIVITY_PROFILES = {
   general: {
     name: 'General Adult (No known sensitivity)',
     hindiName: 'सामान्य वयस्क (कोई ज्ञात संवेदनशीलता नहीं)',
-    riskMultiplier: 1.0,
     o3Sensitive: false,
-    pm25Sensitive: false,
   },
   asthma: {
     name: 'Asthma / Respiratory Condition',
     hindiName: 'अस्थमा / सांस की बीमारी',
-    riskMultiplier: 1.7,
     o3Sensitive: true, // Ground-level ozone triggers severe bronchospasm
-    pm25Sensitive: true,
   },
   heart: {
     name: 'Heart Disease / Cardiovascular',
     hindiName: 'हृदय रोग / कार्डियोवैस्कुलर',
-    riskMultiplier: 1.6,
     o3Sensitive: false,
-    pm25Sensitive: true, // PM2.5 enters bloodstream triggering vascular inflammation
   },
   pregnancy: {
     name: 'Pregnancy',
     hindiName: 'गर्भावस्था',
-    riskMultiplier: 1.5,
     o3Sensitive: false,
-    pm25Sensitive: true,
   },
   elderly: {
     name: 'Elderly (65+)',
     hindiName: 'वरिष्ठ नागरिक (65+ वर्ष)',
-    riskMultiplier: 1.5,
     o3Sensitive: true,
-    pm25Sensitive: true,
   },
   child: {
     name: 'Child / Infant (<14)',
     hindiName: 'बच्चा / शिशु (<14 वर्ष)',
-    riskMultiplier: 1.6,
     o3Sensitive: true,
-    pm25Sensitive: true,
   },
+}
+
+/** Hours of each time window, in the local time of the chosen place. */
+export const TIME_WINDOWS = {
+  morning: [6, 7, 8, 9],
+  midday: [11, 12, 13, 14],
+  evening: [16, 17, 18, 19],
+  night: [21, 22, 23, 0, 1, 2, 3, 4],
+}
+
+// Forecast times are already local to the place ("2026-11-26T14:00"). Reading the digits avoids
+// Date shifting them into the viewer's own time zone.
+export const hourOf = (time) => Number(String(time).slice(11, 13))
+
+export const clock = (h) => `${h % 12 === 0 ? 12 : h % 12}:00 ${h >= 12 ? 'PM' : 'AM'}`
+
+/**
+ * What the air is expected to be like in a planned window: the worst hour of its next occurrence,
+ * because that is the hour a sensitive person has to be ready for. Null if the forecast can't say.
+ */
+export function conditionsFor(timeWindow, forecast = []) {
+  const hours = TIME_WINDOWS[timeWindow]
+  if (!hours || !Array.isArray(forecast)) return null
+  const first = forecast.findIndex((f) => hours.includes(hourOf(f.time)))
+  if (first < 0) return null
+  const run = []
+  for (let i = first; i < forecast.length && hours.includes(hourOf(forecast[i].time)); i++) run.push(forecast[i])
+  const known = run.filter((f) => reading(f.aqi) !== null)
+  if (known.length === 0) return null
+  const worst = known.reduce((a, b) => (b.aqi > a.aqi ? b : a))
+  return {
+    aqi: worst.aqi,
+    pollutants: { pm2_5: worst.pm2_5, pm10: worst.pm10, o3: worst.o3, no2: worst.no2 },
+    time: worst.time,
+  }
 }
 
 /**
  * Evaluates the air quality situation deterministically.
+ * Returns null when the AQI is unknown: no reading must never look like clean air.
  */
 export function evaluateAirQuality({
-  aqi = 50,
+  aqi,
   pollutants = {},
-  sensitivity = 'general',
+  sensitivity: chosenSensitivity = 'general',
   activity = 'general_outdoor',
   forecast = [],
 } = {}) {
-  const numAqi = Math.max(0, Math.round(Number(aqi) || 0))
+  const knownAqi = reading(aqi)
+  if (knownAqi === null) return null
+  const numAqi = Math.round(knownAqi)
   const act = ACTIVITY_PROFILES[activity] || ACTIVITY_PROFILES.general_outdoor
-  const sens = SENSITIVITY_PROFILES[sensitivity] || SENSITIVITY_PROFILES.general
+  // Playground time is about a child, whoever is asking
+  const sensitivity =
+    act.childFocused && chosenSensitivity === 'general'
+      ? 'child'
+      : SENSITIVITY_PROFILES[chosenSensitivity]
+      ? chosenSensitivity
+      : 'general'
+  const sens = SENSITIVITY_PROFILES[sensitivity]
 
-  const pm25 = Number(pollutants.pm2_5) || 0
-  const pm10 = Number(pollutants.pm10) || 0
-  const o3 = Number(pollutants.o3) || 0
-  const no2 = Number(pollutants.no2) || 0
+  const pm25 = reading(pollutants?.pm2_5)
+  const o3 = reading(pollutants?.o3)
+  const strenuous = activity === 'running' || activity === 'outdoor_work' || activity === 'child_play'
 
   const reasons = []
+  const hindiReasons = []
+  const because = (en, hi) => {
+    reasons.push(en)
+    hindiReasons.push(hi)
+  }
   const aqiInfo = getAqiCategory(numAqi)
-
-  // Calculate effective risk score
-  // Adjusted AQI considers both activity exertion and medical sensitivity
-  const adjustedAqi = Math.round(numAqi * sens.riskMultiplier * act.exertionMultiplier)
 
   let verdict = 'GO'
   let riskLevel = 'low'
-  let verdictTitle = 'Safe to Proceed'
-  let verdictHindi = 'बाहर जाने के लिए सुरक्षित'
+  let verdictTitle = ''
+  let verdictHindi = ''
+  const decide = (v, risk, title, hindi) => {
+    verdict = v
+    riskLevel = risk
+    verdictTitle = title
+    verdictHindi = hindi
+  }
 
-  // --- SPECIAL CASE: WINDOW VENTILATION ---
   if (act.ventilationConcern) {
-    if (numAqi <= 50 && pm25 <= 15) {
-      verdict = 'GO'
-      riskLevel = 'low'
-      verdictTitle = 'Safe to Ventilate'
-      verdictHindi = 'खिड़कियां खोलना सुरक्षित है'
-      reasons.push('Ambient outdoor air is clean and will improve indoor air circulation.')
-    } else if (numAqi <= 90 && pm25 <= 30) {
-      verdict = 'LIMIT'
-      riskLevel = 'moderate'
-      verdictTitle = 'Brief Airing Only'
-      verdictHindi = 'केवल 10-15 मिनट के लिए वेंटिलेट करें'
-      reasons.push('Air quality is borderline; limit cross-ventilation to 10–15 minutes, preferably during midday.')
+    const pmText = pm25 === null ? '' : ` with ${pm25} µg/m³ of PM2.5`
+    const pmHindi = pm25 === null ? '' : ` और PM2.5 ${pm25} µg/m³`
+    if (numAqi <= 50 && (pm25 ?? 0) <= 15) {
+      decide('GO', 'low', 'Safe to Ventilate', 'खिड़कियां खोलना सुरक्षित है')
+      because('Outdoor air is clean and will freshen the air indoors.', 'बाहर की हवा साफ है और घर की हवा को ताज़ा करेगी।')
+    } else if (numAqi <= 90 && (pm25 ?? 0) <= 30) {
+      decide('LIMIT', 'moderate', 'Brief Airing Only', 'केवल 10-15 मिनट के लिए खिड़की खोलें')
+      because('Air quality is borderline. Keep windows open for 10–15 minutes at most.', 'हवा की गुणवत्ता सीमा पर है। खिड़कियां अधिकतम 10-15 मिनट खोलें।')
     } else {
-      verdict = 'AVOID'
-      riskLevel = 'severe'
-      verdictTitle = 'Keep Windows Closed'
-      verdictHindi = 'खिड़कियां पूरी तरह बंद रखें'
-      reasons.push(`Outdoor AQI is ${numAqi} with elevated particulate matter (${pm25} µg/m³ PM2.5). Opening windows will degrade indoor air.`)
-      reasons.push('Use a HEPA air purifier inside if available.')
+      decide('AVOID', numAqi > 200 ? 'severe' : 'high', 'Keep Windows Closed', 'खिड़कियां पूरी तरह बंद रखें')
+      because(`Outdoor AQI is ${numAqi}${pmText}. Opening windows will make indoor air worse.`, `बाहर का AQI ${numAqi}${pmHindi} है। खिड़कियां खोलने से घर की हवा खराब होगी।`)
+      because('Use a HEPA air purifier inside if you have one.', 'यदि उपलब्ध हो तो HEPA एयर प्यूरीफायर चलाएं।')
+    }
+  } else if (numAqi > 300) {
+    decide('AVOID', 'severe', 'Hazardous Exposure — Stay Indoors', 'अत्यधिक खतरनाक स्तर — घर के अंदर रहें')
+    because(`AQI ${numAqi} is hazardous for everyone.`, `AQI ${numAqi} सभी के लिए खतरनाक है।`)
+  } else if (numAqi > 200) {
+    decide('AVOID', 'high', 'Avoid Outdoor Exposure', 'बाहर जाने से बचें')
+    because(`AQI ${numAqi} is a serious health risk, including for healthy adults.`, `AQI ${numAqi} स्वस्थ वयस्कों सहित सभी के लिए गंभीर जोखिम है।`)
+  } else if (numAqi > 150) {
+    if (sensitivity !== 'general' || strenuous) {
+      decide('AVOID', 'high', 'Avoid Strenuous Outdoor Activity', 'भारी शारीरिक गतिविधि से बचें')
+      because(
+        sensitivity === 'general'
+          ? `Air quality is unhealthy (AQI ${numAqi}), and hard effort means breathing in far more of it.`
+          : `Air quality is unhealthy (AQI ${numAqi}), and this health profile is at higher risk: ${sens.name}.`,
+        sensitivity === 'general'
+          ? `हवा अस्वास्थ्यकर है (AQI ${numAqi}) और मेहनत करने पर आप कहीं अधिक प्रदूषित हवा अंदर लेते हैं।`
+          : `हवा अस्वास्थ्यकर है (AQI ${numAqi}) और इस स्वास्थ्य प्रोफ़ाइल को अधिक जोखिम है: ${sens.hindiName}।`,
+      )
+    } else {
+      decide('LIMIT', 'moderate', 'Limit Outdoor Exposure', 'बाहरी समय को सीमित करें')
+      because('Short errands are manageable for healthy adults. Avoid staying out for long.', 'स्वस्थ वयस्कों के लिए थोड़ी देर बाहर जाना ठीक है। लंबे समय तक बाहर न रहें।')
+    }
+  } else if (numAqi > 100) {
+    if (sensitivity !== 'general') {
+      if (activity === 'running') decide('AVOID', 'high', 'Avoid Strenuous Outdoor Exercise', 'दौड़ने या भारी व्यायाम से बचें')
+      else decide('LIMIT', 'moderate', 'Limit Outdoor Duration', 'बाहर का समय सीमित रखें')
+      because(`AQI ${numAqi} is above the safe level for this health profile: ${sens.name}.`, `AQI ${numAqi} इस स्वास्थ्य प्रोफ़ाइल के सुरक्षित स्तर से ऊपर है: ${sens.hindiName}।`)
+    } else if (strenuous) {
+      decide('LIMIT', 'moderate', 'Reduce Exertion & Pace', 'व्यायाम की तीव्रता और समय कम करें')
+      because('Hard effort draws fine particles deeper into the lungs.', 'अधिक मेहनत से महीन कण फेफड़ों में गहराई तक जाते हैं।')
+    } else {
+      decide('GO', 'low', 'Generally Acceptable', 'सामान्य तौर पर सुरक्षित')
+      because('Acceptable for healthy adults. Sensitive people should take precautions.', 'स्वस्थ वयस्कों के लिए ठीक है। संवेदनशील लोग सावधानी बरतें।')
+    }
+  } else if (numAqi > 50) {
+    if ((sensitivity === 'asthma' || sensitivity === 'child') && activity === 'running') {
+      decide('LIMIT', 'moderate', 'Limit High-Intensity Cardio', 'तीव्र दौड़ या खेल सीमित करें')
+      because(`Even moderate AQI (${numAqi}) can bring on symptoms during hard exercise.`, `मध्यम AQI (${numAqi}) पर भी कठिन व्यायाम से लक्षण उभर सकते हैं।`)
+    } else {
+      decide('GO', 'low', 'Good to Proceed', 'बाहर जाना सुरक्षित है')
+      because('Air quality is acceptable for most outdoor activities.', 'अधिकांश बाहरी गतिविधियों के लिए हवा ठीक है।')
     }
   } else {
-    // --- OUTDOOR ACTIVITIES ---
+    decide('GO', 'low', 'Clean Air — Enjoy the Outdoors', 'साफ हवा — बाहर का आनंद लें')
+    because('The US AQI rates this air as good.', 'अमेरिकी AQI के अनुसार हवा अच्छी है।')
+  }
 
-    // 1. Extreme Hazard Condition
-    if (numAqi >= 300) {
-      verdict = 'AVOID'
-      riskLevel = 'severe'
-      verdictTitle = 'Hazardous Exposure — Stay Indoors'
-      verdictHindi = 'अत्यधिक खतरनाक स्तर — घर के अंदर रहें'
-      reasons.push(`AQI ${numAqi} represents hazardous emergency conditions for all individuals.`)
+  if (!act.ventilationConcern) {
+    const o3Limit = sens.o3Sensitive ? 120 : 180
+    if (o3 !== null && o3 >= o3Limit) {
+      because(`Ground-level ozone is high (${Math.round(o3)} µg/m³) and irritates the airways.`, `ज़मीनी ओज़ोन अधिक है (${Math.round(o3)} µg/m³), जो सांस की नली में जलन करता है।`)
+      if (verdict === 'GO') decide('LIMIT', 'moderate', 'Caution: Elevated Ozone Levels', 'सावधानी: ओज़ोन स्तर बढ़ा हुआ है')
     }
-    // 2. Very Unhealthy Condition
-    else if (numAqi >= 200) {
-      verdict = 'AVOID'
-      riskLevel = 'high'
-      verdictTitle = 'Avoid Outdoor Exposure'
-      verdictHindi = 'बाहर जाने से बचें'
-      reasons.push(`AQI of ${numAqi} poses serious health risks for both sensitive groups and healthy adults.`)
-    }
-    // 3. Unhealthy Condition (AQI 151 - 200)
-    else if (numAqi >= 151) {
-      if (sensitivity !== 'general' || activity === 'running' || activity === 'outdoor_work') {
-        verdict = 'AVOID'
-        riskLevel = 'high'
-        verdictTitle = 'Avoid Strenuous Outdoor Activity'
-        verdictHindi = 'भारी शारीरिक गतिविधि से बचें'
-        reasons.push(`Air quality is unhealthy (AQI ${numAqi}). ${sens.name} profile is vulnerable to airway inflammation.`)
-      } else {
-        verdict = 'LIMIT'
-        riskLevel = 'moderate'
-        verdictTitle = 'Limit Outdoor Exposure'
-        verdictHindi = 'बाहरी समय को सीमित करें'
-        reasons.push(`General public can handle short outdoor errands, but prolonged exposure should be avoided.`)
-      }
-    }
-    // 4. Unhealthy for Sensitive Groups (AQI 101 - 150)
-    else if (numAqi >= 101) {
-      if (sensitivity !== 'general') {
-        verdict = activity === 'running' ? 'AVOID' : 'LIMIT'
-        riskLevel = 'moderate'
-        verdictTitle = activity === 'running' ? 'Avoid Strenuous Outdoor Exercise' : 'Limit Outdoor Duration'
-        verdictHindi = activity === 'running' ? 'दौड़ने या भारी व्यायाम से बचें' : 'बाहर का समय सीमित रखें'
-        reasons.push(`AQI ${numAqi} exceeds the safe threshold for ${sens.name}.`)
-      } else if (activity === 'running' || activity === 'outdoor_work') {
-        verdict = 'LIMIT'
-        riskLevel = 'moderate'
-        verdictTitle = 'Reduce Exertion & Pace'
-        verdictHindi = 'व्यायाम की तीव्रता और समय कम करें'
-        reasons.push('Higher inhalation volume during cardio pulls particulate deeper into bronchial tubes.')
-      } else {
-        verdict = 'GO'
-        riskLevel = 'low'
-        verdictTitle = 'Generally Acceptable'
-        verdictHindi = 'सामान्य तौर पर सुरक्षित'
-        reasons.push('Acceptable for general public, though sensitive individuals should take precautions.')
-      }
-    }
-    // 5. Moderate Air Quality (AQI 51 - 100)
-    else if (numAqi >= 51) {
-      if ((sensitivity === 'asthma' || sensitivity === 'child') && activity === 'running') {
-        verdict = 'LIMIT'
-        riskLevel = 'moderate'
-        verdictTitle = 'Limit High-Intensity Cardio'
-        verdictHindi = 'तीव्र दौड़ या खेल सीमित करें'
-        reasons.push(`Even moderate AQI (${numAqi}) can provoke symptoms during high aerobic demand.`)
-      } else {
-        verdict = 'GO'
-        riskLevel = 'low'
-        verdictTitle = 'Good to Proceed'
-        verdictHindi = 'बाहर जाना सुरक्षित है'
-        reasons.push('Air quality is acceptable for most outdoor activities.')
-      }
-    }
-    // 6. Good Air Quality (AQI <= 50)
-    else {
-      verdict = 'GO'
-      riskLevel = 'low'
-      verdictTitle = 'Optimal Air Quality — Enjoy Outdoors'
-      verdictHindi = 'उत्कृष्ट वायु गुणवत्ता — आनंद लें'
-      reasons.push('Pollution levels are well within WHO and EPA clean air standards.')
-    }
-
-    // Specific Pollutant Overrides
-    if (sens.o3Sensitive && o3 >= 120) {
-      reasons.push(`Elevated ground-level ozone (${Math.round(o3)} µg/m³) is a primary respiratory irritant for ${sens.name}.`)
-      if (verdict === 'GO') {
-        verdict = 'LIMIT'
-        verdictTitle = 'Caution: Elevated Ozone Levels'
-        verdictHindi = 'सावधानी: ओजोन स्तर बढ़ा हुआ है'
-      }
-    }
-    if (pm25 >= 75) {
-      reasons.push(`Fine particulate PM2.5 is significantly elevated (${Math.round(pm25)} µg/m³), surpassing 5x the WHO 24h recommended limit.`)
+    if (pm25 !== null && pm25 >= 75) {
+      because(
+        `PM2.5 is ${Math.round(pm25)} µg/m³, about ${Math.round(pm25 / 15)} times the WHO 24-hour guideline.`,
+        `PM2.5 ${Math.round(pm25)} µg/m³ है, जो WHO की 24 घंटे की सीमा का लगभग ${Math.round(pm25 / 15)} गुना है।`,
+      )
     }
   }
 
-  // --- MASK RECOMMENDATION ---
   let maskRecommendation = {
     required: false,
-    type: 'None',
+    type: 'No mask needed',
     hindiType: 'मास्क की आवश्यकता नहीं',
-    note: 'No respiratory protection needed in clean outdoor air.',
-    hindiNote: 'साफ हवा में किसी मास्क की आवश्यकता नहीं है।',
+    note: 'The air does not call for a respirator right now.',
+    hindiNote: 'इस समय की हवा में मास्क ज़रूरी नहीं है।',
   }
-
-  if (numAqi >= 250) {
+  if (numAqi > 250) {
     maskRecommendation = {
       required: true,
-      type: 'N95 / FFP2 / P100 Respirator',
-      hindiType: 'N95 / FFP2 या उच्चतर मास्क आवश्यक',
-      note: 'A well-fitted N95 or FFP2 respirator with tight seal is critical if stepping outside.',
-      hindiNote: 'यदि बाहर निकलना अनिवार्य हो तो N95 या FFP2 मास्क अवश्य लगाएं।',
+      type: 'N95, FFP2 or P100 respirator',
+      hindiType: 'N95, FFP2 या बेहतर मास्क आवश्यक',
+      note: 'If you must go out, wear a well-fitted respirator with a tight seal.',
+      hindiNote: 'यदि बाहर निकलना अनिवार्य हो तो अच्छी तरह फिट होने वाला N95 या FFP2 मास्क लगाएं।',
     }
-  } else if (numAqi >= 150 || (numAqi >= 100 && sensitivity !== 'general')) {
+  } else if (numAqi > 150 || (numAqi > 100 && sensitivity !== 'general')) {
     maskRecommendation = {
       required: true,
-      type: 'N95 / FFP2',
-      hindiType: 'N95 / FFP2 मास्क अनुशंसित',
-      note: 'Cloth and simple surgical masks do not filter fine PM2.5. Use an N95 certified mask.',
-      hindiNote: 'साधारण कपड़ा मास्क PM2.5 नहीं रोकता। N95 प्रमाणित मास्क का उपयोग करें।',
+      type: 'N95 or FFP2',
+      hindiType: 'N95 या FFP2 मास्क',
+      note: 'Cloth and surgical masks do not stop fine PM2.5. Use a certified N95 or FFP2.',
+      hindiNote: 'कपड़े और सर्जिकल मास्क PM2.5 नहीं रोकते। प्रमाणित N95 या FFP2 मास्क पहनें।',
     }
-  } else if (numAqi >= 100 && activity === 'commute') {
+  } else if (numAqi > 100 && activity === 'commute') {
     maskRecommendation = {
       required: false,
-      type: 'Surgical or N95 optional',
+      type: 'N95 optional',
       hindiType: 'वैकल्पिक N95 मास्क',
-      note: 'Roadside traffic exhaust contains elevated PM and NO2; mask advised on busy corridors.',
-      hindiNote: 'सड़क के ट्रैफिक प्रदूषण से बचाव के लिए मास्क पहनना लाभकारी है।',
+      note: 'Traffic fumes add particles and NO₂. A mask helps on busy roads.',
+      hindiNote: 'ट्रैफिक का धुआं कण और NO₂ बढ़ाता है। व्यस्त सड़कों पर मास्क लाभकारी है।',
     }
   }
 
-  // --- VENTILATION & PURIFIER ADVISORY ---
-  let ventilationAdvisory = {
-    openWindows: numAqi <= 60 && pm25 <= 20,
-    action: numAqi <= 60 ? 'Open Windows for Fresh Air' : 'Keep Windows Closed & Run Purifier',
-    hindiAction: numAqi <= 60 ? 'ताजी हवा के लिए खिड़कियां खोलें' : 'खिड़कियां बंद रखें और प्यूरीफायर चलाएं',
-    details: numAqi <= 60
-      ? 'Outdoor air is cleaner than typical indoor stale air; 30 minutes of natural ventilation recommended.'
-      : 'Outdoor air pollution exceeds safe indoor thresholds. Keep windows closed and circulate indoor air through a HEPA filter.',
-    hindiDetails: numAqi <= 60
-      ? 'बाहरी हवा स्वच्छ है। 30 मिनट प्राकृतिक वेंटिलेशन की सलाह दी जाती है।'
-      : 'बाहर का प्रदूषण अधिक है। खिड़कियां बंद रखें और HEPA एयर प्यूरीफायर का उपयोग करें।',
-  }
-
-  // --- BEST TIME WINDOW CALCULATION (from forecast) ---
-  const bestTimeWindow = calculateBestTimeWindow(forecast, sensitivity, activity)
+  // One test for both the flag and the words, so the card can't contradict itself
+  const openWindows = numAqi <= 60 && (pm25 ?? 0) <= 20
+  const ventilationAdvisory = openWindows
+    ? {
+        openWindows,
+        action: 'Open Windows for Fresh Air',
+        hindiAction: 'ताज़ी हवा के लिए खिड़कियां खोलें',
+        details: 'Outdoor air is clean enough to air your rooms for about 30 minutes.',
+        hindiDetails: 'बाहर की हवा साफ है। लगभग 30 मिनट खिड़कियां खोल सकते हैं।',
+      }
+    : {
+        openWindows,
+        action: 'Keep Windows Closed',
+        hindiAction: 'खिड़कियां बंद रखें',
+        details: 'Outdoor pollution would come inside. Run a HEPA purifier if you have one.',
+        hindiDetails: 'बाहर का प्रदूषण अंदर आएगा। उपलब्ध हो तो HEPA प्यूरीफायर चलाएं।',
+      }
 
   return {
     verdict, // 'GO' | 'LIMIT' | 'AVOID'
@@ -315,82 +304,66 @@ export function evaluateAirQuality({
     verdictHindi,
     riskLevel, // 'low' | 'moderate' | 'high' | 'severe'
     aqi: numAqi,
-    adjustedAqi,
     category: aqiInfo.category,
+    hindiCategory: aqiInfo.hindiCategory,
     color: aqiInfo.color,
-    textColor: aqiInfo.textColor,
-    bgColor: aqiInfo.bgColor,
-    borderColor: aqiInfo.borderColor,
     reasons,
+    hindiReasons,
     maskRecommendation,
     ventilationAdvisory,
-    bestTimeWindow,
-    timestamp: new Date().toISOString(),
+    bestTimeWindow: calculateBestTimeWindow(forecast, sensitivity, activity),
   }
 }
 
+const isNextHour = (a, b) => Date.parse(b.time) - Date.parse(a.time) === 3_600_000
+
 /**
- * Scans the next 24 hours of forecast to find the optimal window
+ * The cleanest stretch of the next 24 hours: two hours in a row when both are forecast, else one.
  */
 export function calculateBestTimeWindow(forecast = [], sensitivity = 'general', activity = 'running') {
-  if (!Array.isArray(forecast) || forecast.length === 0) {
+  const upcoming = (Array.isArray(forecast) ? forecast : [])
+    .slice(0, 24)
+    .filter((f) => f?.time && reading(f.aqi) !== null)
+  if (upcoming.length === 0) {
     return {
       hasRecommendation: false,
       start: null,
       end: null,
       bestAqi: null,
-      advice: 'Forecast data unavailable to compute time window.',
-      hindiAdvice: 'पूर्वानुमान डेटा उपलब्ध नहीं है।',
+      advice: 'The forecast is unavailable, so the best time can’t be worked out.',
+      hindiAdvice: 'पूर्वानुमान उपलब्ध नहीं है, इसलिए सही समय नहीं बताया जा सकता।',
     }
   }
 
-  // Filter for the next 24 forecast entries
-  const upcoming = forecast.slice(0, 24)
-  let lowestAqi = Infinity
-  let bestHour = upcoming[0]
-
-  upcoming.forEach((item) => {
-    const val = Number(item.aqi) || Number(item.pm2_5) || 100
-    if (val < lowestAqi) {
-      lowestAqi = val
-      bestHour = item
-    }
+  const options = upcoming.flatMap((item, i) => {
+    const next = upcoming[i + 1]
+    if (next && isNextHour(item, next)) return [{ time: item.time, hours: 2, aqi: (item.aqi + next.aqi) / 2 }]
+    // The end of a run is already half of the window before it
+    if (i > 0 && isNextHour(upcoming[i - 1], item)) return []
+    return [{ time: item.time, hours: 1, aqi: item.aqi }]
   })
+  const best = options.reduce((a, b) => (b.aqi < a.aqi ? b : a))
 
-  if (!bestHour || !bestHour.time) {
-    return {
-      hasRecommendation: false,
-      start: null,
-      end: null,
-      bestAqi: null,
-      advice: 'Insufficient forecast data.',
-      hindiAdvice: 'पर्याप्त डेटा उपलब्ध नहीं है।',
-    }
-  }
-
-  const bestDate = new Date(bestHour.time)
-  const hourNum = bestDate.getHours()
-  const formatTime = (h) => {
-    const ampm = h >= 12 ? 'PM' : 'AM'
-    const disp = h % 12 === 0 ? 12 : h % 12
-    return `${disp}:00 ${ampm}`
-  }
-
-  const windowStart = formatTime(hourNum)
-  const windowEnd = formatTime((hourNum + 2) % 24)
-
-  const isCurrentGood = lowestAqi <= 60
-  const advice = `The lowest expected AQI today is ~${Math.round(lowestAqi)} around ${windowStart} – ${windowEnd}. Best opportunity for ${ACTIVITY_PROFILES[activity]?.name || 'outdoor activity'}.`
-  const hindiAdvice = `आज का सबसे स्वच्छ समय ${windowStart} से ${windowEnd} के बीच (अनुमानित AQI ~${Math.round(lowestAqi)}) रहेगा।`
+  const bestAqi = Math.round(best.aqi)
+  const startHour = hourOf(best.time)
+  const start = clock(startHour)
+  const end = clock((startHour + best.hours) % 24)
+  const act = ACTIVITY_PROFILES[activity]
+  const limit = sensitivity === 'general' ? 150 : 100
+  const poor = bestAqi > limit
 
   return {
     hasRecommendation: true,
-    start: windowStart,
-    end: windowEnd,
-    bestAqi: Math.round(lowestAqi),
-    rawTime: bestHour.time,
-    advice,
-    hindiAdvice,
-    isCurrentGood,
+    start,
+    end,
+    bestAqi,
+    rawTime: best.time,
+    poor,
+    advice: poor
+      ? `The lowest expected AQI in the next 24 hours is still about ${bestAqi}, at ${start} – ${end}. No hour is a good time to be active outdoors.`
+      : `The lowest expected AQI in the next 24 hours is about ${bestAqi}, at ${start} – ${end}. That is the best time for ${(act?.name || 'outdoor activity').toLowerCase()}.`,
+    hindiAdvice: poor
+      ? `अगले 24 घंटों में सबसे कम अनुमानित AQI भी लगभग ${bestAqi} है (${start} – ${end})। बाहर सक्रिय रहने के लिए कोई समय अच्छा नहीं है।`
+      : `अगले 24 घंटों में सबसे साफ हवा ${start} – ${end} के बीच रहेगी (अनुमानित AQI लगभग ${bestAqi})।`,
   }
 }

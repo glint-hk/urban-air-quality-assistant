@@ -40,7 +40,7 @@ function localApiMiddleware() {
           } catch (err) {
             console.error('Local API dev error:', err)
             res.statusCode = 500
-            res.end(JSON.stringify({ error: err.message }))
+            res.end(JSON.stringify({ error: 'Local API error. See the terminal.' }))
             return
           }
         }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { evaluateAirQuality, calculateBestTimeWindow } from '../src/engine/decisionEngine.js'
+import { evaluateAirQuality, calculateBestTimeWindow, conditionsFor } from '../src/engine/decisionEngine.js'
 
 describe('Decision Engine - Rule-based Logical Advisory', () => {
   it('returns GO for general adult with low AQI', () => {
@@ -87,5 +87,48 @@ describe('Decision Engine - Rule-based Logical Advisory', () => {
     expect(window.hasRecommendation).toBe(true)
     expect(window.bestAqi).toBe(45)
     expect(window.advice).toContain('lowest expected AQI')
+  })
+
+  it('gives no verdict when the AQI is unknown, rather than calling the air clean', () => {
+    for (const aqi of [null, undefined, NaN, '', -1]) expect(evaluateAirQuality({ aqi })).toBeNull()
+  })
+
+  it('treats playground time as a child even for a general profile', () => {
+    expect(evaluateAirQuality({ aqi: 120, activity: 'child_play' }).verdict).toBe('LIMIT')
+  })
+
+  it('never says to open windows while the flag says to keep them closed', () => {
+    const { ventilationAdvisory: v } = evaluateAirQuality({ aqi: 55, pollutants: { pm2_5: 28 } })
+    expect(v.openWindows).toBe(false)
+    expect(v.action).toContain('Closed')
+  })
+
+  it('agrees with the AQI category at its edges', () => {
+    expect(evaluateAirQuality({ aqi: 200, activity: 'commute' }).verdict).toBe('LIMIT')
+    expect(evaluateAirQuality({ aqi: 201, activity: 'commute' }).verdict).toBe('AVOID')
+  })
+
+  it('has a Hindi version of every reason', () => {
+    for (const aqi of [20, 80, 130, 180, 250, 350])
+      for (const activity of ['running', 'commute', 'ventilation', 'child_play']) {
+        const d = evaluateAirQuality({ aqi, activity, sensitivity: 'asthma', pollutants: { pm2_5: 90, o3: 200 } })
+        expect(d.hindiReasons).toHaveLength(d.reasons.length)
+        d.hindiReasons.forEach((r) => expect(r).toMatch(/[\u0900-\u097F]/))
+      }
+  })
+
+  it('uses the worst hour of the next planned window', () => {
+    const forecast = Array.from({ length: 24 }, (_, i) => {
+      const h = (20 + i) % 24
+      return { time: `2026-11-${h >= 20 ? 26 : 27}T${String(h).padStart(2, '0')}:00`, aqi: 100 + h }
+    })
+    expect(conditionsFor('morning', forecast)).toMatchObject({ aqi: 109, time: '2026-11-27T09:00' })
+    expect(conditionsFor('night', forecast).aqi).toBe(123)
+    expect(conditionsFor('now', forecast)).toBeNull()
+  })
+
+  it('says so when even the cleanest hour is unhealthy', () => {
+    const w = calculateBestTimeWindow([{ time: '2026-11-26T14:00', aqi: 240 }, { time: '2026-11-26T15:00', aqi: 230 }])
+    expect(w).toMatchObject({ poor: true, bestAqi: 235, start: '2:00 PM', end: '4:00 PM' })
   })
 })

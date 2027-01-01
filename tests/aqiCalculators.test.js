@@ -30,8 +30,8 @@ describe('AQI Calculators', () => {
   })
 
   it('calculates AQI sub-index from PM2.5 and PM10 concentrations', () => {
-    // PM2.5 of 10.0 µg/m³ is in Good (0-50 range)
-    const aqi1 = calculateAqiFromPollutants({ pm2_5: 10 })
+    // PM2.5 of 8.0 µg/m³ is in Good (0-50 range; EPA's 2024 revision ends Good at 9.0)
+    const aqi1 = calculateAqiFromPollutants({ pm2_5: 8 })
     expect(aqi1).toBeGreaterThanOrEqual(0)
     expect(aqi1).toBeLessThanOrEqual(50)
 
@@ -43,6 +43,11 @@ describe('AQI Calculators', () => {
     // PM2.5 of 300.0 µg/m³ is Hazardous (301-500)
     const aqi3 = calculateAqiFromPollutants({ pm2_5: 300 })
     expect(aqi3).toBeGreaterThan(300)
+  })
+
+  it('gives readings between two bands a real score, never 0', () => {
+    for (const pm2_5 of [9.05, 35.45, 55.47, 125.44, 225.49]) expect(calculateAqiFromPollutants({ pm2_5 })).toBeGreaterThan(49)
+    for (const pm10 of [54.5, 154.5, 254.9]) expect(calculateAqiFromPollutants({ pm10 })).toBeGreaterThan(49)
   })
 
   it('handles empty, null, or extreme values gracefully', () => {

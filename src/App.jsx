@@ -1,172 +1,144 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useCallback } from 'react'
 import Header from './components/Header.jsx'
 import LocationSelector from './components/LocationSelector.jsx'
 import UserProfileForm from './components/UserProfileForm.jsx'
-import VerdictCard from './components/VerdictCard.jsx'
+import VerdictCard, { VerdictSkeleton, VerdictUnavailable } from './components/VerdictCard.jsx'
 import BestTimeWindow from './components/BestTimeWindow.jsx'
 import PollutantBreakdown from './components/PollutantBreakdown.jsx'
 import AIAssistantChat from './components/AIAssistantChat.jsx'
 import A11yAnnouncer from './components/A11yAnnouncer.jsx'
 import { POPULAR_CITIES, fetchAirQualityData } from './services/airQualityService.js'
-import { evaluateAirQuality } from './engine/decisionEngine.js'
-import { TRANSLATIONS } from './services/translations.js'
+import { evaluateAirQuality, conditionsFor, clock, hourOf } from './engine/decisionEngine.js'
+import { TRANSLATIONS, fill } from './services/translations.js'
+
+const REFRESH_MS = 15 * 60_000
+
+/** State kept on this device. The health profile is never stored. */
+function useSaved(key, fallback, isValid) {
+  const [value, setValue] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(`vayuvani.${key}`))
+      return isValid(saved) ? saved : fallback
+    } catch {
+      return fallback
+    }
+  })
+  useEffect(() => {
+    try {
+      localStorage.setItem(`vayuvani.${key}`, JSON.stringify(value))
+    } catch { /* private mode or full: the app works without it */ }
+  }, [key, value])
+  return [value, setValue]
+}
+
+const isPlace = (p) => typeof p?.name === 'string' && Number.isFinite(p.lat) && Number.isFinite(p.lon)
 
 export default function App() {
-  const [lang, setLang] = useState('en')
-  const [highContrast, setHighContrast] = useState(false)
+  const [lang, setLang] = useSaved('lang', navigator.language?.startsWith('hi') ? 'hi' : 'en', (v) => v === 'en' || v === 'hi')
+  const [highContrast, setHighContrast] = useSaved('contrast', false, (v) => typeof v === 'boolean')
+  const [location, setLocation] = useSaved('place', POPULAR_CITIES[0], isPlace)
   const [announcement, setAnnouncement] = useState('')
-
-  // State
-  const [location, setLocation] = useState(POPULAR_CITIES[0]) // Default Delhi
   const [sensitivity, setSensitivity] = useState('general')
-  const [activity, setActivity] = useState('running')
+  const [activity, setActivity] = useState('general_outdoor')
   const [timeWindow, setTimeWindow] = useState('now')
+  const [air, setAir] = useState({ status: 'loading' })
+  const [attempt, setAttempt] = useState(0)
 
-  // Live air quality & forecast data
-  const [aqData, setAqData] = useState(null)
-  const [loadingAq, setLoadingAq] = useState(true)
+  const t = TRANSLATIONS[lang]
+  const place = location.mine ? t.myLocation : location.name
 
-  const t = useMemo(() => TRANSLATIONS[lang] || TRANSLATIONS.en, [lang])
-
-  // Obsidian theme is always dark; high contrast layers a stricter pure-black variant on top.
   useEffect(() => {
-    document.documentElement.classList.add('dark')
     document.documentElement.classList.toggle('hc', highContrast)
     document.documentElement.lang = lang
   }, [highContrast, lang])
 
-  // Announce helper for screen-readers
-  const announce = (msg) => {
-    setAnnouncement(msg)
-  }
-
-  // Fetch air quality whenever location changes
   useEffect(() => {
-    let active = true
-    async function loadData() {
-      setLoadingAq(true)
-      const data = await fetchAirQualityData(location.lat, location.lon)
-      if (active) {
-        setAqData(data)
-        setLoadingAq(false)
-        announce(`Air quality updated for ${location.name}: AQI ${data.aqi}`)
+    const controller = new AbortController()
+    const load = async (quiet) => {
+      if (!quiet) setAir({ status: 'loading' })
+      try {
+        const data = await fetchAirQualityData(location.lat, location.lon, controller.signal)
+        setAir({ status: 'ready', data, at: Date.now() })
+      } catch (err) {
+        if (controller.signal.aborted) return
+        console.warn('Air quality could not be loaded:', err.message)
+        // A failed refresh keeps a recent reading, which shows its time. An old one is not worth keeping.
+        setAir((prev) => (quiet && prev.status === 'ready' && Date.now() - prev.at < 2 * 3_600_000 ? prev : { status: 'failed' }))
       }
     }
-    loadData()
+    load(false)
+    const timer = setInterval(() => load(true), REFRESH_MS)
     return () => {
-      active = false
+      clearInterval(timer)
+      controller.abort()
     }
-  }, [location])
+  }, [location.lat, location.lon, attempt])
 
-  // Re-compute deterministic decision whenever inputs change
-  const decision = useMemo(() => {
-    if (!aqData) return null
-    return evaluateAirQuality({
-      aqi: aqData.aqi,
-      pollutants: aqData.pollutants,
+  const data = air.status === 'ready' ? air.data : null
+
+  const planned = useMemo(() => (data ? conditionsFor(timeWindow, data.forecast) : null), [data, timeWindow])
+  const conditions = planned || data
+  const decision = useMemo(
+    () => (data && evaluateAirQuality({ aqi: conditions.aqi, pollutants: conditions.pollutants, sensitivity, activity, forecast: data.forecast })),
+    [data, conditions, sensitivity, activity],
+  )
+
+  const note = !data
+    ? null
+    : timeWindow === 'now'
+    ? data.updatedAt && fill(t.updated, { time: clock(hourOf(data.updatedAt)).replace(':00', data.updatedAt.slice(13, 16)) })
+    : planned
+    ? fill(t.forWindow, { time: clock(hourOf(planned.time)) })
+    : t.windowMissing
+
+  // Say the new verdict whenever it changes, whatever changed it
+  const spoken = decision && `${place}. AQI ${decision.aqi}. ${t.verdicts[decision.verdict]}: ${lang === 'hi' ? decision.verdictHindi : decision.verdictTitle}`
+  useEffect(() => { if (spoken) setAnnouncement(spoken) }, [spoken])
+  const announce = useCallback((msg) => setAnnouncement(msg), [])
+
+  const advisorContext = useMemo(
+    () => decision && {
+      location: location.mine ? 'the user’s area' : location.name,
       sensitivity,
       activity,
-      forecast: aqData.forecast,
-    })
-  }, [aqData, sensitivity, activity, timeWindow])
+      timeWindow: planned ? timeWindow : 'now',
+      aqi: conditions.aqi,
+      pollutants: conditions.pollutants,
+      forecast: data.forecast.map(({ time, aqi }) => ({ time, aqi })),
+    },
+    [decision, location, sensitivity, activity, planned, timeWindow, conditions, data],
+  )
 
   return (
-    <div className={`min-h-screen transition-colors ${highContrast ? 'bg-black text-white' : 'text-slate-100'}`}>
+    <div className="min-h-screen text-slate-100">
       <A11yAnnouncer message={announcement} />
+      <Header lang={lang} setLang={setLang} highContrast={highContrast} setHighContrast={setHighContrast} t={t} />
 
-      <Header
-        lang={lang}
-        setLang={(l) => {
-          setLang(l)
-          announce(l === 'hi' ? 'भाषा बदलकर हिंदी कर दी गई है' : 'Language switched to English')
-        }}
-        highContrast={highContrast}
-        setHighContrast={(val) => {
-          setHighContrast(val)
-          announce(val ? 'High contrast enabled' : 'High contrast disabled')
-        }}
-        t={t}
-      />
-
-      <main id="main-content" className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-6">
-        {/* Top Controls: Location & User Profile */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-5 space-y-6">
-            <LocationSelector
-              currentLocation={location}
-              onSelectLocation={setLocation}
-              t={t}
-              announce={announce}
-            />
-            <UserProfileForm
-              sensitivity={sensitivity}
-              setSensitivity={(s) => {
-                setSensitivity(s)
-                announce(`Health profile set to ${s}`)
-              }}
-              activity={activity}
-              setActivity={(a) => {
-                setActivity(a)
-                announce(`Activity set to ${a}`)
-              }}
-              timeWindow={timeWindow}
-              setTimeWindow={setTimeWindow}
-              t={t}
-              lang={lang}
-            />
-          </div>
-
-          {/* Right Column: Verdict, Time Window & Pollutants */}
-          <div className="lg:col-span-7 space-y-6">
-            {/* Primary Actionable Verdict Card */}
-            <VerdictCard
-              decision={decision}
-              t={t}
-              lang={lang}
-              highContrast={highContrast}
-            />
-
-            {/* Optimal 24-Hour Activity Window */}
+      <main id="main-content" tabIndex={-1} className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-5 sm:space-y-6 focus:outline-none">
+        <div className="grid grid-cols-1 lg:grid-cols-12 lg:grid-rows-[auto_1fr] gap-5 sm:gap-6 items-start">
+          {/* On phones the order is place, verdict, profile: the answer comes before the fine-tuning */}
+          <div className="lg:col-span-5 lg:row-start-1"><LocationSelector currentLocation={location} onSelectLocation={setLocation} t={t} /></div>
+          <div className="lg:col-span-7 lg:row-start-1 lg:row-span-2 space-y-5 sm:space-y-6" aria-busy={air.status === 'loading'}>
+            {air.status === 'loading' && <VerdictSkeleton text={fill(t.loading, { place })} />}
+            {air.status === 'failed' && <VerdictUnavailable t={t} place={place} onRetry={() => setAttempt((n) => n + 1)} />}
             {decision && (
-              <BestTimeWindow
-                bestTimeWindow={decision.bestTimeWindow}
-                forecast={aqData?.forecast}
-                t={t}
-                lang={lang}
-              />
+              <>
+                <VerdictCard decision={decision} t={t} lang={lang} place={place} when={planned ? timeWindow : 'now'} note={note} />
+                <BestTimeWindow bestTimeWindow={decision.bestTimeWindow} forecast={data.forecast} t={t} lang={lang} />
+                <PollutantBreakdown pollutants={conditions.pollutants} t={t} />
+              </>
             )}
-
-            {/* Pollutant Breakdown with WHO Guidelines */}
-            {aqData && (
-              <PollutantBreakdown
-                pollutants={aqData.pollutants}
-                t={t}
-              />
-            )}
+          </div>
+          <div className="lg:col-span-5 lg:row-start-2">
+            <UserProfileForm {...{ sensitivity, setSensitivity, activity, setActivity, timeWindow, setTimeWindow, t }} />
           </div>
         </div>
 
-        {/* Gemini AI Conversational Health Advisor */}
-        <section aria-label={t.aiAdvisorTitle} className="pt-2">
-          <AIAssistantChat
-            decision={decision}
-            location={location}
-            sensitivity={sensitivity}
-            activity={activity}
-            timeWindow={timeWindow}
-            pollutants={aqData?.pollutants}
-            t={t}
-            lang={lang}
-            announce={announce}
-          />
-        </section>
+        <AIAssistantChat context={advisorContext} t={t} lang={lang} announce={announce} />
 
-        {/* Footer & Disclaimer */}
-        <footer className="pt-8 pb-10 border-t border-slate-200 dark:border-slate-800 text-center text-xs text-slate-500 dark:text-slate-400 space-y-2">
-          <p>{t.disclaimer}</p>
-          <p className="eyebrow">
-            Data powered by Open-Meteo Air Quality & Geocoding • Grounded by Google Gemini AI
-          </p>
+        <footer className="pt-8 pb-10 border-t border-slate-800 text-center text-[13px] text-slate-400 leading-relaxed space-y-2">
+          <p className="max-w-2xl mx-auto">{t.disclaimer}</p>
+          <p>{t.credit}</p>
         </footer>
       </main>
     </div>

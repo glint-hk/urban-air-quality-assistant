@@ -49,7 +49,7 @@ To guarantee reliability and prevent AI hallucinations on health-critical questi
 ### Gemini AI Grounding & Server-Side Proxy
 Gemini translates the engine's verdict into empathetic, conversational explanations and answers open-ended follow-up questions:
 - **Strict Grounding Boundary**: The system instruction forbids Gemini from contradicting the engine's verdict (e.g. Gemini cannot recommend outdoor jogging if the engine flagged `AVOID`).
-- **Resilient Fallback Architecture**: Reuses the production proxy pattern with a model fallback chain (`gemini-2.5-flash` $\to$ `gemini-2.0-flash` $\to$ `gemini-1.5-flash`), per-request execution budgets, and instantaneous deterministic fallbacks if offline.
+- **Honest fallbacks**: If Gemini can't answer, the rule engine's own advice is returned and labelled as such. If live air quality can't be loaded, the app says so and shows no verdict; it never fills in invented readings.
 - **Key Secrecy**: `GEMINI_API_KEY` is strictly sequestered server-side.
 
 ---
@@ -92,7 +92,7 @@ flowchart TD
 ## 5. Assumptions
 
 1. **Air Quality Standards**: Calculations adhere to **US EPA AQI breakpoints** and **WHO 2021 Global Air Quality Guidelines** ($PM_{2.5} \le 15\ \mu g/m^3$, $PM_{10} \le 45\ \mu g/m^3$, $NO_2 \le 25\ \mu g/m^3$, $O_3 \le 100\ \mu g/m^3$).
-2. **Data Availability**: Defaults to Open-Meteo's global air quality API (free, zero API key required, reliable worldwide coverage), with adapter interfaces for Google Air Quality API and OpenAQ.
+2. **Data Availability**: Open-Meteo's global air quality API (free, no API key). A missing reading is shown as missing and never counted as zero.
 3. **Medical Disclaimer**: The assistant delivers public health risk mitigation guidance based on published epidemiological data. It is not a substitute for clinical emergency care.
 
 ---

@@ -1,200 +1,120 @@
-import React, { useState } from 'react'
-import { Bot, Send, Sparkles, CheckCircle, ShieldAlert, Loader2 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Bot, Send, Loader2, Square } from 'lucide-react'
+import Card from './Card.jsx'
 
-export default function AIAssistantChat({
-  decision,
-  location,
-  sensitivity,
-  activity,
-  timeWindow,
-  pollutants,
-  t,
-  lang,
-  announce,
-}) {
+const MAX_QUESTION = 500
+
+/** `context` is everything an answer depends on. When it changes, an old answer is taken away. */
+export default function AIAssistantChat({ context, t, lang, announce }) {
   const [question, setQuestion] = useState('')
   const [loading, setLoading] = useState(false)
-  const [aiResponse, setAiResponse] = useState(null)
+  const [answer, setAnswer] = useState(null)
   const [error, setError] = useState(null)
+  const running = useRef(null)
+  const key = JSON.stringify(context)
 
-  const quickQuestions = [
-    t.quickQ1,
-    t.quickQ2,
-    t.quickQ3,
-    t.quickQ4,
-  ]
+  useEffect(() => {
+    setAnswer(null)
+    setError(null)
+    setLoading(false)
+    return () => running.current?.abort()
+  }, [key, lang])
 
-  const handleAsk = async (queryToAsk) => {
-    const q = queryToAsk || question
-    if (!q || !q.trim() || loading) return
-
+  const ask = async (text) => {
+    const q = text.trim()
+    if (!q || loading || !context) return
+    const controller = new AbortController()
+    running.current = controller
     setLoading(true)
     setError(null)
-    announce('Sending question to Gemini AI advisor...')
-
+    setAnswer(null)
+    announce(t.askingButton)
     try {
       const res = await fetch('/api/advisor', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          question: q,
-          location: location?.name || 'Local Area',
-          sensitivity,
-          activity,
-          timeWindow,
-          engineVerdict: decision,
-          pollutants,
-          language: lang,
-        }),
+        body: JSON.stringify({ ...context, question: q, language: lang }),
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(40_000)]),
       })
-
-      if (!res.ok) {
-        throw new Error(`Server returned status ${res.status}`)
-      }
-
-      const data = await res.json()
-      setAiResponse(data)
-      announce(`AI Advisor answered: ${data.summary}`)
+      const data = await res.json().catch(() => null)
+      if (!res.ok || typeof data?.summary !== 'string') throw new Error(res.status === 429 ? data?.error : '')
+      if (controller.signal.aborted) return
+      setAnswer({ ...data, question: q })
+      setQuestion('')
+      announce(`${t.answered}: ${data.summary}`)
     } catch (err) {
-      console.error('Advisor query error:', err)
-      setError('Could not reach Gemini service. Showing deterministic safety guidance.')
-      // Graceful fallback display
-      setAiResponse({
-        summary: decision?.verdictTitle || 'Follow safety precautions based on current air quality.',
-        detailedExplanation: `Current AQI is ${decision?.aqi || 100} in ${location?.name}. Sensitive groups should minimize outdoor physical exertion.`,
-        verdictAlignment: `Grounded in ${decision?.verdict} engine verdict.`,
-        actionableSteps: [
-          'Monitor real-time AQI updates.',
-          decision?.maskRecommendation?.required ? 'Wear an N95 respirator outdoors.' : 'No mask required.',
-          decision?.ventilationAdvisory?.action || 'Keep windows closed.',
-        ],
-        optimalAlternative: decision?.bestTimeWindow?.advice || 'Look for cleaner afternoon hours.',
-      })
+      if (controller.signal.aborted) return
+      setError(err.name === 'Error' && err.message ? err.message : t.aiFailed)
     } finally {
-      setLoading(false)
+      if (running.current === controller) setLoading(false)
     }
   }
 
   return (
-    <div className="bg-white dark:bg-slate-900 surface rounded-[24px] p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm transition-colors space-y-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center space-x-2">
-          <div className="w-8 h-8 rounded-full border border-teal-500/40 bg-slate-950 text-teal-400 flex items-center justify-center shadow-[0_0_18px_-4px_rgba(214,182,112,0.5)]">
-            <Bot className="w-5 h-5" aria-hidden="true" />
-          </div>
-          <div>
-            <h3 className="font-display text-[22px] leading-none font-normal text-slate-900 dark:text-white flex items-center gap-2">
-              {t.aiAdvisorTitle}
-              <span className="font-mono text-[10px] uppercase tracking-[0.16em] px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/70 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
-                Grounded
-              </span>
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {t.aiAdvisorSubtitle}
-            </p>
-          </div>
-        </div>
+    <Card icon={Bot} title={t.aiAdvisorTitle} headingId="advisor-heading">
+      <p className="text-sm text-slate-400 -mt-2 mb-5">{t.aiAdvisorSubtitle}</p>
+
+      <div role="group" aria-label={t.quickQuestions} className="flex flex-wrap gap-2 mb-4">
+        {[t.quickQ1, t.quickQ2, t.quickQ3, t.quickQ4].map((q) => (
+          <button key={q} type="button" disabled={loading || !context} onClick={() => ask(q)} className="chip rounded-full text-[13px] text-left">{q}</button>
+        ))}
       </div>
 
-      {/* Quick Prompts */}
-      <div>
-        <span className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1.5 flex items-center gap-1">
-          <Sparkles className="w-3.5 h-3.5 text-teal-600" aria-hidden="true" />
-          {t.quickQuestions}:
-        </span>
-        <div className="flex flex-wrap gap-1.5">
-          {quickQuestions.map((q, idx) => (
-            <button
-              key={idx}
-              onClick={() => {
-                setQuestion(q)
-                handleAsk(q)
-              }}
-              className="text-xs text-left px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-teal-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-teal-400 transition-colors"
-            >
-              {q}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Question Input */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          handleAsk()
-        }}
-        className="flex gap-2"
-      >
-        <label htmlFor="ai-question-input" className="sr-only">
-          Ask Gemini AI Advisor
-        </label>
+      <form onSubmit={(e) => { e.preventDefault(); ask(question) }} className="flex gap-2">
+        <label htmlFor="ai-question-input" className="sr-only">{t.askButton}</label>
         <input
           id="ai-question-input"
           type="text"
           value={question}
+          maxLength={MAX_QUESTION}
+          autoComplete="off"
           onChange={(e) => setQuestion(e.target.value)}
           placeholder={t.aiPlaceholder}
-          className="flex-1 px-3.5 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent"
+          aria-describedby="ai-privacy"
+          className="field flex-1 min-w-0 min-h-[52px] px-5 rounded-full text-base sm:text-sm"
         />
-        <button
-          type="submit"
-          disabled={loading || !question.trim()}
-          className="btn-gold px-5 py-2 rounded-full text-sm font-semibold disabled:opacity-50 flex items-center gap-1.5 transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
-        >
-          {loading ? (
-            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-          ) : (
+        {loading ? (
+          <button type="button" onClick={() => { running.current?.abort(); setLoading(false) }} aria-label="Stop" className="chip shrink-0 rounded-full min-h-[52px] min-w-[52px] justify-center">
+            <Square className="w-4 h-4" aria-hidden="true" />
+          </button>
+        ) : (
+          <button type="submit" disabled={!question.trim() || !context} aria-label={t.askButton} className="btn-gold shrink-0 min-h-[52px] min-w-[52px] sm:px-6 justify-center rounded-full text-sm font-semibold flex items-center gap-2">
             <Send className="w-4 h-4" aria-hidden="true" />
-          )}
-          <span className="hidden sm:inline">{loading ? t.askingButton : t.askButton}</span>
-        </button>
+            <span className="hidden sm:inline">{t.askButton}</span>
+          </button>
+        )}
       </form>
+      <p id="ai-privacy" className="text-xs text-slate-400 mt-3 leading-relaxed">{t.aiPrivacy}</p>
 
-      {/* Grounded Response Display */}
-      {aiResponse && (
-        <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-3 mt-3 animate-fadeIn">
-          {/* Summary Box */}
-          <div className="flex items-start gap-2.5">
-            <CheckCircle className="w-5 h-5 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" aria-hidden="true" />
-            <div>
-              <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                {aiResponse.summary}
-              </h4>
-              <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 whitespace-pre-line leading-relaxed">
-                {aiResponse.detailedExplanation}
-              </p>
-            </div>
+      {loading && <p className="flex items-center gap-2.5 text-sm text-slate-300 mt-6"><Loader2 className="w-4 h-4 animate-spin text-teal-500" aria-hidden="true" />{t.askingButton}</p>}
+      {error && <p role="alert" className="mt-5 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">{error}</p>}
+
+      {answer && (
+        <article className="mt-6 pt-6 border-t border-slate-800 animate-fadeIn">
+          <p className="text-sm text-slate-400 mb-2 break-words">{answer.question}</p>
+          <h3 className="font-display text-2xl sm:text-3xl leading-snug text-slate-50">{answer.summary}</h3>
+          {answer.detailedExplanation && <p className="text-[15px] text-slate-300 mt-4 whitespace-pre-line leading-relaxed max-w-3xl">{answer.detailedExplanation}</p>}
+          <div className="grid md:grid-cols-[3fr_2fr] gap-4 mt-6">
+            {answer.actionableSteps?.length > 0 && (
+              <div className="rounded-2xl border border-slate-800 bg-slate-950/50 p-5">
+                <h4 className="eyebrow mb-3">{t.actionPlan}</h4>
+                <ol className="space-y-3 text-sm text-slate-200">
+                  {answer.actionableSteps.map((step, i) => (
+                    <li key={step} className="flex gap-3 leading-relaxed"><span aria-hidden="true" className="font-mono text-teal-400">{i + 1}</span>{step}</li>
+                  ))}
+                </ol>
+              </div>
+            )}
+            {answer.optimalAlternative && (
+              <div className="rounded-2xl border border-teal-500/25 bg-teal-500/5 p-5">
+                <h4 className="eyebrow mb-3">{t.timing}</h4>
+                <p className="text-sm text-slate-200 leading-relaxed">{answer.optimalAlternative}</p>
+              </div>
+            )}
           </div>
-
-          {/* Actionable Steps Checklist */}
-          {aiResponse.actionableSteps && aiResponse.actionableSteps.length > 0 && (
-            <div className="pt-2 border-t border-slate-200 dark:border-slate-700">
-              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1.5">
-                Recommended Action Plan:
-              </span>
-              <ul className="space-y-1 text-xs text-slate-600 dark:text-slate-300">
-                {aiResponse.actionableSteps.map((step, idx) => (
-                  <li key={idx} className="flex items-center gap-2">
-                    <span className="w-4 h-4 rounded-full bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300 flex items-center justify-center text-[10px] font-bold shrink-0">
-                      {idx + 1}
-                    </span>
-                    <span>{step}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {/* Optimal Alternative Timing */}
-          {aiResponse.optimalAlternative && (
-            <div className="p-2.5 rounded-lg bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 text-xs text-teal-900 dark:text-teal-200">
-              <span className="font-semibold">Timing Strategy: </span>
-              {aiResponse.optimalAlternative}
-            </div>
-          )}
-        </div>
+          <p className="text-xs text-slate-400 mt-4">{answer.source === 'ai' ? t.aiSource : t.rulesSource}</p>
+        </article>
       )}
-    </div>
+    </Card>
   )
 }

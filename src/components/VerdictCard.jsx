@@ -1,131 +1,99 @@
-import React from 'react'
-import { CheckCircle2, AlertTriangle, XOctagon, Shield, Wind, Sparkles } from 'lucide-react'
+import { CheckCircle2, AlertTriangle, XOctagon, Shield, Wind, CloudOff, RefreshCw } from 'lucide-react'
+import { fill } from '../services/translations.js'
 
-export default function VerdictCard({ decision, t, lang, highContrast }) {
-  if (!decision) return null
+// Shape, word and colour all say the same thing, so the verdict never rests on colour alone
+const LOOK = {
+  GO: { Icon: CheckCircle2, ring: 'border-emerald-500/40', glow: 'bg-emerald-500/10', badge: 'bg-emerald-500 text-emerald-950', text: 'text-emerald-300', hc: 'hc-go' },
+  LIMIT: { Icon: AlertTriangle, ring: 'border-amber-500/40', glow: 'bg-amber-500/10', badge: 'bg-amber-400 text-amber-950', text: 'text-amber-300', hc: 'hc-limit' },
+  AVOID: { Icon: XOctagon, ring: 'border-rose-500/45', glow: 'bg-rose-500/10', badge: 'bg-rose-600 text-white', text: 'text-rose-300', hc: 'hc-avoid' },
+}
 
-  const { verdict, verdictTitle, verdictHindi, riskLevel, aqi, category, reasons, maskRecommendation, ventilationAdvisory } = decision
-
-  // Color-blind safe visual indicators: Distinct symbols, high-contrast borders, explicit badges
-  const verdictConfig = {
-    GO: {
-      Icon: CheckCircle2,
-      badgeText: lang === 'hi' ? 'सुरक्षित (GO)' : 'GO — SAFE',
-      bgColor: highContrast ? 'bg-black text-white border-4 border-green-400' : 'bg-emerald-500 text-white',
-      cardBorder: highContrast ? 'border-4 border-green-400' : 'border-emerald-300 dark:border-emerald-700/60',
-      pillBg: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200 border-emerald-300',
-      pattern: '● GO / SAFE',
-    },
-    LIMIT: {
-      Icon: AlertTriangle,
-      badgeText: lang === 'hi' ? 'सीमित करें (LIMIT)' : 'LIMIT — CAUTION',
-      bgColor: highContrast ? 'bg-black text-yellow-300 border-4 border-yellow-400' : 'bg-amber-500 text-white',
-      cardBorder: highContrast ? 'border-4 border-yellow-400' : 'border-amber-300 dark:border-amber-700/60',
-      pillBg: 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200 border-amber-300',
-      pattern: '▲ LIMIT / CAUTION',
-    },
-    AVOID: {
-      Icon: XOctagon,
-      badgeText: lang === 'hi' ? 'बचें (AVOID)' : 'AVOID — HAZARDOUS',
-      bgColor: highContrast ? 'bg-black text-red-400 border-4 border-red-500' : 'bg-rose-600 text-white',
-      cardBorder: highContrast ? 'border-4 border-red-500' : 'border-rose-300 dark:border-rose-700/60',
-      pillBg: 'bg-rose-100 text-rose-900 dark:bg-rose-950 dark:text-rose-200 border-rose-300',
-      pattern: '■ AVOID / DANGER',
-    },
-  }
-
-  const current = verdictConfig[verdict] || verdictConfig.LIMIT
-  const VerdictIcon = current.Icon
-
+export function VerdictSkeleton({ text }) {
   return (
-    <div
-      role="region"
-      aria-labelledby="verdict-heading"
-      className={`rounded-[24px] p-6 sm:p-7 border transition-all bg-white dark:bg-slate-900 surface ${current.cardBorder}`}
-    >
-      {/* Top Banner with Verdict and AQI */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-5 border-b border-slate-100 dark:border-slate-800">
-        <div className="flex items-center space-x-3.5">
-          <div className={`w-14 h-14 rounded-full flex items-center justify-center shrink-0 shadow-[0_10px_30px_-10px_rgba(0,0,0,0.8)] ring-4 ring-white/5 ${current.bgColor}`}>
-            <VerdictIcon className="w-8 h-8" aria-hidden="true" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className={`text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${current.pillBg}`}>
-                {current.pattern}
-              </span>
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Risk: {riskLevel.toUpperCase()}
-              </span>
-            </div>
-            <h3 id="verdict-heading" className="font-display text-3xl sm:text-[2.6rem] leading-[1.02] text-slate-900 dark:text-white mt-2">
-              {lang === 'hi' ? verdictHindi : verdictTitle}
-            </h3>
-          </div>
-        </div>
-
-        {/* Big AQI Badge */}
-        <div className="flex items-center gap-4 bg-slate-50 dark:bg-slate-950/70 px-5 py-3.5 rounded-2xl border border-slate-200 dark:border-slate-700">
-          <div className="text-right">
-            <span className="eyebrow block whitespace-nowrap">Current AQI</span>
-            <span className="text-xs text-slate-600 dark:text-slate-300 font-medium mt-1 block">{category}</span>
-          </div>
-          <div className="font-display text-6xl leading-none text-slate-900 dark:text-white">
-            {aqi}
-          </div>
-        </div>
-      </div>
-
-      {/* Logical Decision Reasons */}
-      <div className="py-4 border-b border-slate-100 dark:border-slate-800">
-        <h4 className="eyebrow mb-3 flex items-center gap-1.5">
-          <Sparkles className="w-3.5 h-3.5 text-teal-500" aria-hidden="true" />
-          {t.reasonsTitle}
-        </h4>
-        <ul className="space-y-1.5 text-sm text-slate-700 dark:text-slate-300">
-          {reasons.map((r, i) => (
-            <li key={i} className="flex items-start gap-2">
-              <span className="text-teal-600 dark:text-teal-400 font-bold mt-0.5">•</span>
-              <span>{r}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      {/* Actionable Prescriptions: Mask & Ventilation */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-4">
-        {/* Mask Advisory Card */}
-        <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-700/60">
-          <div className="flex items-center gap-2 mb-1.5">
-            <Shield className="w-4 h-4 text-teal-600" aria-hidden="true" />
-            <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-              {t.maskAdvisoryTitle}
-            </span>
-          </div>
-          <div className="text-sm font-bold text-slate-900 dark:text-white">
-            {lang === 'hi' ? maskRecommendation.hindiType : maskRecommendation.type}
-          </div>
-          <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-            {lang === 'hi' ? maskRecommendation.hindiNote : maskRecommendation.note}
-          </p>
-        </div>
-
-        {/* Ventilation Advisory Card */}
-        <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-700/60">
-          <div className="flex items-center gap-2 mb-1.5">
-            <Wind className="w-4 h-4 text-teal-600" aria-hidden="true" />
-            <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-              {t.ventilationAdvisoryTitle}
-            </span>
-          </div>
-          <div className="text-sm font-bold text-slate-900 dark:text-white">
-            {lang === 'hi' ? ventilationAdvisory.hindiAction : ventilationAdvisory.action}
-          </div>
-          <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-            {lang === 'hi' ? ventilationAdvisory.hindiDetails : ventilationAdvisory.details}
-          </p>
-        </div>
+    <div role="status" className="surface rounded-[28px] border border-slate-800 p-7 sm:p-9 min-h-[420px]">
+      <span className="sr-only">{text}</span>
+      <div aria-hidden="true" className="space-y-5">
+        <div className="skeleton h-3 w-40" />
+        <div className="flex justify-between gap-6"><div className="skeleton h-14 w-3/5" /><div className="skeleton h-20 w-28" /></div>
+        <div className="skeleton h-4 w-full" />
+        <div className="skeleton h-4 w-4/5" />
+        <div className="grid sm:grid-cols-2 gap-4 pt-6"><div className="skeleton h-28" /><div className="skeleton h-28" /></div>
       </div>
     </div>
+  )
+}
+
+export function VerdictUnavailable({ t, place, onRetry }) {
+  return (
+    <div role="alert" className="surface rounded-[28px] border border-slate-700 p-8 sm:p-12 min-h-[420px] flex flex-col items-center justify-center text-center">
+      <div className="w-16 h-16 rounded-full border border-slate-700 bg-slate-950 flex items-center justify-center mb-6">
+        <CloudOff className="w-7 h-7 text-teal-500" aria-hidden="true" />
+      </div>
+      <h2 className="font-display text-3xl sm:text-4xl text-slate-50">{t.failedTitle}</h2>
+      <p className="text-slate-400 mt-3 max-w-md leading-relaxed">{fill(t.failedBody, { place })}</p>
+      <button type="button" onClick={onRetry} className="btn-gold mt-7 min-h-[48px] px-6 rounded-full text-sm font-semibold inline-flex items-center gap-2">
+        <RefreshCw className="w-4 h-4" aria-hidden="true" />
+        {t.retry}
+      </button>
+    </div>
+  )
+}
+
+function Advice({ icon: Icon, label, title, note }) {
+  return (
+    <div className="rounded-2xl border border-slate-800 bg-slate-950/50 p-5">
+      <p className="eyebrow flex items-center gap-2 mb-3"><Icon className="w-3.5 h-3.5 text-teal-500" aria-hidden="true" />{label}</p>
+      <p className="font-semibold text-slate-50">{title}</p>
+      <p className="text-[13px] text-slate-400 mt-1.5 leading-relaxed">{note}</p>
+    </div>
+  )
+}
+
+export default function VerdictCard({ decision, t, lang, place, when, note }) {
+  const hi = lang === 'hi'
+  const { verdict, riskLevel, aqi, maskRecommendation: mask, ventilationAdvisory: air } = decision
+  const look = LOOK[verdict]
+  return (
+    <section aria-labelledby="verdict-heading" className={`verdict ${look.hc} surface relative overflow-hidden rounded-[28px] border p-6 sm:p-9 ${look.ring}`}>
+      <div aria-hidden="true" className={`absolute -top-32 -right-20 w-80 h-80 rounded-full blur-3xl pointer-events-none ${look.glow}`} />
+      <div className="relative">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mb-6">
+          <span className={`inline-flex items-center gap-2 rounded-full pl-2.5 pr-3.5 py-1.5 text-sm font-bold ${look.badge}`}>
+            <look.Icon className="w-4 h-4" aria-hidden="true" />
+            {t.verdicts[verdict]}
+          </span>
+          <span className={`text-sm font-medium ${look.text}`}>{t.risk}: {t.risks[riskLevel]}</span>
+          <span className="text-sm text-slate-400 sm:ml-auto">{place}</span>
+        </div>
+
+        <div className="flex flex-col-reverse sm:flex-row sm:items-end justify-between gap-6">
+          <div className="min-w-0">
+            <h2 id="verdict-heading" className="font-display text-4xl sm:text-5xl leading-[1.04] text-slate-50 text-balance">
+              {hi ? decision.verdictHindi : decision.verdictTitle}
+            </h2>
+            {note && <p className="text-sm text-slate-400 mt-3">{note}</p>}
+          </div>
+          <div className="shrink-0 sm:text-right">
+            <p className="eyebrow">{when === 'now' ? t.currentAqi : t.expectedAqi}</p>
+            <p className="font-display text-7xl sm:text-8xl leading-[0.9] text-slate-50 tabular-nums mt-2">{aqi}</p>
+            <p className={`text-sm mt-2 ${look.text}`}>{hi ? decision.hindiCategory : decision.category}</p>
+          </div>
+        </div>
+
+        <div className="mt-7 pt-6 border-t border-slate-800">
+          <h3 className="eyebrow mb-3">{t.reasonsTitle}</h3>
+          <ul className="space-y-2 text-[15px] text-slate-300 leading-relaxed">
+            {(hi ? decision.hindiReasons : decision.reasons).map((r) => (
+              <li key={r} className="flex gap-3"><span aria-hidden="true" className="mt-2.5 w-1.5 h-1.5 rounded-full bg-teal-500 shrink-0" />{r}</li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="grid sm:grid-cols-2 gap-4 mt-6">
+          <Advice icon={Shield} label={t.maskAdvisoryTitle} title={hi ? mask.hindiType : mask.type} note={hi ? mask.hindiNote : mask.note} />
+          <Advice icon={Wind} label={t.ventilationAdvisoryTitle} title={hi ? air.hindiAction : air.action} note={hi ? air.hindiDetails : air.details} />
+        </div>
+      </div>
+    </section>
   )
 }
