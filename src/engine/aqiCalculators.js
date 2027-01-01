@@ -133,3 +133,58 @@ export function getAqiCategory(aqi) {
     hindiDesc: 'आपातकालीन स्तर: सभी को तुरंत बाहर जाने से बचना चाहिए।',
   }
 }
+
+// India's National AQI (CPCB, 2014): upper edge of each band. Particles, NO₂ and SO₂ are 24-hour
+// averages and ozone and CO 8-hour ones, in µg/m³ except CO in mg/m³. CPCB leaves the top of
+// "Severe" open; the last edge only sets how fast the number climbs from 400 to 500.
+const INDIA_INDEX = [0, 50, 100, 200, 300, 400, 500]
+const INDIA_BANDS = {
+  pm2_5: [0, 30, 60, 90, 120, 250, 380],
+  pm10: [0, 50, 100, 250, 350, 430, 510],
+  no2: [0, 40, 80, 180, 280, 400, 520],
+  so2: [0, 40, 80, 380, 800, 1600, 2400],
+  o3: [0, 50, 100, 168, 208, 748, 1000],
+  co: [0, 1, 2, 10, 17, 34, 50],
+}
+
+const INDIA_CATEGORIES = [
+  ['Good', 'अच्छा'],
+  ['Satisfactory', 'संतोषजनक'],
+  ['Moderately polluted', 'मध्यम प्रदूषित'],
+  ['Poor', 'खराब'],
+  ['Very poor', 'बहुत खराब'],
+  ['Severe', 'गंभीर'],
+]
+
+/**
+ * India's AQI from averaged readings: the worst pollutant sets it. Null when there are fewer than
+ * three pollutants or no particles, as CPCB requires.
+ */
+export function calculateIndiaAqi(averages) {
+  const known = Object.keys(INDIA_BANDS).filter((k) => reading(averages?.[k]) !== null)
+  if (known.length < 3 || !(known.includes('pm2_5') || known.includes('pm10'))) return null
+  const scores = known.map((id) => {
+    const edges = INDIA_BANDS[id]
+    const c = reading(averages[id])
+    const i = edges.findIndex((edge, n) => n > 0 && c <= edge)
+    if (i < 0) return { id, aqi: 500 }
+    const share = (c - edges[i - 1]) / (edges[i] - edges[i - 1])
+    return { id, aqi: Math.round(INDIA_INDEX[i - 1] + share * (INDIA_INDEX[i] - INDIA_INDEX[i - 1])) }
+  })
+  const { id, aqi } = scores.reduce((a, b) => (b.aqi > a.aqi ? b : a))
+  const level = Math.max(1, INDIA_INDEX.findIndex((edge) => aqi <= edge))
+  const [category, hindiCategory] = INDIA_CATEGORIES[level - 1]
+  return { aqi, main: id, level, category, hindiCategory }
+}
+
+/**
+ * The US AQI averages particles over many hours, so it lags when smoke or dust suddenly arrives.
+ * Returns what this hour's PM2.5 would score if it lasted, or null when there is no spike: it has
+ * to be high in itself, and at least half as much again as the past day's average.
+ */
+export function pm25Spike(pollutants) {
+  const now = reading(pollutants?.pm2_5)
+  const average = reading(pollutants?.pm2_5_avg)
+  if (now === null || average === null || now < 35.5 || now < average * 1.5) return null
+  return { aqi: calculateSubIndex(now, PM25), now, average }
+}

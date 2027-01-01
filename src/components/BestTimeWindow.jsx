@@ -23,7 +23,7 @@ export default function BestTimeWindow({ bestTimeWindow: best, forecast, t, lang
       aside={<span className="font-mono text-xs text-teal-300 rounded-full border border-teal-500/30 bg-teal-500/5 px-3 py-1.5">{best.poor && `${t.lowest}: `}{best.start} – {best.end}</span>}
     >
       <p className="text-[15px] text-slate-300 leading-relaxed mb-5">{hi ? best.hindiAdvice : best.advice}</p>
-      <p className="eyebrow mb-3">{t.nextHours} · AQI</p>
+      <p className="eyebrow mb-3">{t.nextHours} · US AQI</p>
       {/* The same data as a list for screen readers; the bars are the picture of it */}
       <ol className="flex items-end gap-[3px] sm:gap-1 h-32">
         {forecast.map((f, i) => {

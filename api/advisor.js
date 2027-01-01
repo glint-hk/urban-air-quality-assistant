@@ -71,7 +71,9 @@ export default async function handler(req, res) {
   const timeWindow = oneOf(body.timeWindow, TIME_WINDOWS, 'now')
   const language = body.language === 'hi' ? 'hi' : 'en'
   const place = oneLine(body.location, MAX_PLACE_LENGTH) || 'the selected place'
-  const pollutants = Object.fromEntries(['pm2_5', 'pm10', 'o3', 'no2'].map((k) => [k, reading(body.pollutants?.[k])]))
+  const pollutants = Object.fromEntries(['pm2_5', 'pm2_5_avg', 'pm10', 'o3', 'no2'].map((k) => [k, reading(body.pollutants?.[k])]))
+  const india = reading(body.indiaAqi)
+  const indiaAqi = india === null ? null : Math.min(500, Math.round(india))
   const forecast = (Array.isArray(body.forecast) ? body.forecast : [])
     .slice(0, 24)
     .filter((f) => /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(f?.time) && reading(f.aqi) !== null)
@@ -93,7 +95,8 @@ export default async function handler(req, res) {
 - Health profile: ${SENSITIVITY_PROFILES[sensitivity].name}
 - Activity: ${ACTIVITY_PROFILES[activity].name}
 - When: ${timeWindow === 'now' ? 'right now' : `the next ${timeWindow} (expected worst hour)`}
-- AQI: ${decision.aqi} (${decision.category})
+- US AQI: ${decision.aqi} (${decision.category})${indiaAqi === null ? '' : `\n- India's AQI (CPCB scale), for reference only: ${indiaAqi}`}
+- Why: ${decision.reasons.join(' ')}
 - Verdict: ${decision.verdict} (${decision.verdictTitle})
 - Mask: ${decision.maskRecommendation.type}
 - Windows: ${decision.ventilationAdvisory.action}

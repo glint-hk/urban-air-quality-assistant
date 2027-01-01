@@ -49,7 +49,7 @@ function Advice({ icon: Icon, label, title, note }) {
   )
 }
 
-export default function VerdictCard({ decision, t, lang, place, when, note }) {
+export default function VerdictCard({ decision, t, lang, place, india, when, note }) {
   const hi = lang === 'hi'
   const { verdict, riskLevel, aqi, maskRecommendation: mask, ventilationAdvisory: air } = decision
   const look = LOOK[verdict]
@@ -79,6 +79,16 @@ export default function VerdictCard({ decision, t, lang, place, when, note }) {
             <p className={`text-sm mt-2 ${look.text}`}>{hi ? decision.hindiCategory : decision.category}</p>
           </div>
         </div>
+
+        {india && (
+          <div className="mt-7 flex items-center gap-4 rounded-2xl border border-slate-800 bg-slate-950/50 px-5 py-4">
+            <p className="font-display text-4xl leading-none text-slate-50 tabular-nums">{india.aqi}</p>
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-slate-100">{t.indiaAqi}: {hi ? india.hindiCategory : india.category}</p>
+              <p className="text-[13px] text-slate-400 mt-0.5 leading-relaxed">{t.indiaNote}</p>
+            </div>
+          </div>
+        )}
 
         <div className="mt-7 pt-6 border-t border-slate-800">
           <h3 className="eyebrow mb-3">{t.reasonsTitle}</h3>

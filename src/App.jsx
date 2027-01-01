@@ -92,7 +92,7 @@ export default function App() {
     : t.windowMissing
 
   // Say the new verdict whenever it changes, whatever changed it
-  const spoken = decision && `${place}. AQI ${decision.aqi}. ${t.verdicts[decision.verdict]}: ${lang === 'hi' ? decision.verdictHindi : decision.verdictTitle}`
+  const spoken = decision && `${place}. US AQI ${decision.aqi}. ${conditions.india ? `${t.indiaAqi} ${conditions.india.aqi}. ` : ''}${t.verdicts[decision.verdict]}: ${lang === 'hi' ? decision.verdictHindi : decision.verdictTitle}`
   useEffect(() => { if (spoken) setAnnouncement(spoken) }, [spoken])
   const announce = useCallback((msg) => setAnnouncement(msg), [])
 
@@ -104,6 +104,7 @@ export default function App() {
       timeWindow: planned ? timeWindow : 'now',
       aqi: conditions.aqi,
       pollutants: conditions.pollutants,
+      indiaAqi: conditions.india?.aqi ?? null,
       forecast: data.forecast.map(({ time, aqi }) => ({ time, aqi })),
     },
     [decision, location, sensitivity, activity, planned, timeWindow, conditions, data],
@@ -123,7 +124,7 @@ export default function App() {
             {air.status === 'failed' && <VerdictUnavailable t={t} place={place} onRetry={() => setAttempt((n) => n + 1)} />}
             {decision && (
               <>
-                <VerdictCard decision={decision} t={t} lang={lang} place={place} when={planned ? timeWindow : 'now'} note={note} />
+                <VerdictCard decision={decision} t={t} lang={lang} place={place} india={conditions.india} when={planned ? timeWindow : 'now'} note={note} />
                 <BestTimeWindow bestTimeWindow={decision.bestTimeWindow} forecast={data.forecast} t={t} lang={lang} />
                 <PollutantBreakdown pollutants={conditions.pollutants} t={t} />
               </>

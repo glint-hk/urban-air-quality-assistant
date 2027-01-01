@@ -92,6 +92,8 @@ flowchart TD
 ## 5. Assumptions
 
 1. **Air Quality Standards**: Calculations adhere to **US EPA AQI breakpoints** and **WHO 2021 Global Air Quality Guidelines** ($PM_{2.5} \le 15\ \mu g/m^3$, $PM_{10} \le 45\ \mu g/m^3$, $NO_2 \le 25\ \mu g/m^3$, $O_3 \le 100\ \mu g/m^3$).
+   For places in India the app also shows **India's National AQI** (CPCB breakpoints, from 24-hour averages; 8-hour for ozone and CO). It is an estimate from modelled data, and the verdict stays on the stricter US index.
+   **PM2.5 spikes**: the US AQI averages particles over many hours. When this hour's PM2.5 is at least 35.5 µg/m³ and 1.5 times the past day's average, the verdict and mask advice use this hour's reading.
 2. **Data Availability**: Open-Meteo's global air quality API (free, no API key). A missing reading is shown as missing and never counted as zero.
 3. **Medical Disclaimer**: The assistant delivers public health risk mitigation guidance based on published epidemiological data. It is not a substitute for clinical emergency care.
 

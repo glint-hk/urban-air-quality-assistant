@@ -136,6 +136,20 @@ describe('Decision Engine - Rule-based Logical Advisory', () => {
     expect(conditionsFor('now', forecast)).toBeNull()
   })
 
+  it('is more careful while PM2.5 is spiking, even if the AQI still looks fine', () => {
+    const at = (pm2_5, more) => evaluateAirQuality({ aqi: 60, pollutants: { pm2_5, pm2_5_avg: 15 }, ...more })
+    expect(at(15).verdict).toBe('GO')
+    expect(at(45)).toMatchObject({ verdict: 'LIMIT', maskRecommendation: { required: false } })
+    expect(at(90).verdict).toBe('LIMIT')
+    expect(at(90, { activity: 'running' }).verdict).toBe('AVOID')
+    expect(at(90, { sensitivity: 'asthma' }).verdict).toBe('AVOID')
+    expect(at(90).maskRecommendation.required).toBe(true)
+    expect(at(150).verdict).toBe('AVOID')
+    expect(at(90).reasons.join()).toContain('jumped to 90')
+    expect(at(90).reasons.join()).not.toContain('acceptable')
+    expect(at(90).hindiReasons).toHaveLength(at(90).reasons.length)
+  })
+
   it('says so when even the cleanest hour is unhealthy', () => {
     const w = calculateBestTimeWindow([{ time: '2026-11-26T14:00', aqi: 240 }, { time: '2026-11-26T15:00', aqi: 230 }])
     expect(w).toMatchObject({ poor: true, bestAqi: 235, start: '2:00 PM', end: '4:00 PM' })

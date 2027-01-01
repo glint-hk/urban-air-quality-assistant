@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { calculateAqiFromPollutants, getAqiCategory } from '../src/engine/aqiCalculators.js'
+import { calculateAqiFromPollutants, calculateIndiaAqi, getAqiCategory, pm25Spike } from '../src/engine/aqiCalculators.js'
 
 describe('AQI Calculators', () => {
   it('correctly maps standard AQI value to category and accessibility colors', () => {
@@ -55,5 +55,36 @@ describe('AQI Calculators', () => {
     expect(calculateAqiFromPollutants(null)).toBe(0)
     expect(calculateAqiFromPollutants({ pm2_5: -10 })).toBe(0)
     expect(calculateAqiFromPollutants({ pm2_5: 1000 })).toBe(500)
+  })
+})
+
+describe("India's AQI", () => {
+  const clean = { pm2_5: 10, pm10: 20, no2: 10 }
+
+  it('meets the CPCB category at each edge', () => {
+    const edges = [[30, 50, 'Good'], [60, 100, 'Satisfactory'], [90, 200, 'Moderately polluted'], [120, 300, 'Poor'], [250, 400, 'Very poor'], [300, 438, 'Severe'], [900, 500, 'Severe']]
+    for (const [pm2_5, aqi, category] of edges) expect(calculateIndiaAqi({ ...clean, pm2_5 })).toMatchObject({ aqi, category, main: 'pm2_5' })
+    expect(calculateIndiaAqi({ ...clean, pm2_5: 31 })).toMatchObject({ category: 'Satisfactory' })
+    expect(calculateIndiaAqi({ pm2_5: 0, pm10: 0, no2: 0 })).toMatchObject({ aqi: 0, category: 'Good' })
+  })
+
+  it('is set by the worst pollutant', () => {
+    expect(calculateIndiaAqi({ ...clean, pm10: 300 })).toMatchObject({ aqi: 250, main: 'pm10' })
+    expect(calculateIndiaAqi({ ...clean, co: 6 })).toMatchObject({ aqi: 150, main: 'co' })
+  })
+
+  it('needs three pollutants including particles', () => {
+    expect(calculateIndiaAqi({ pm2_5: 80, pm10: 90 })).toBeNull()
+    expect(calculateIndiaAqi({ no2: 80, so2: 90, o3: 20 })).toBeNull()
+    expect(calculateIndiaAqi(null)).toBeNull()
+  })
+})
+
+describe('PM2.5 spikes', () => {
+  it('have to be high and well above the past day', () => {
+    expect(pm25Spike({ pm2_5: 80, pm2_5_avg: 30 }).aqi).toBeGreaterThan(150)
+    expect(pm25Spike({ pm2_5: 20, pm2_5_avg: 5 })).toBeNull()
+    expect(pm25Spike({ pm2_5: 120, pm2_5_avg: 100 })).toBeNull()
+    expect(pm25Spike({ pm2_5: 120 })).toBeNull()
   })
 })

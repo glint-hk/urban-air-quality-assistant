@@ -15,7 +15,7 @@
  * - Transparent explanation of reasons
  */
 
-import { getAqiCategory, reading } from './aqiCalculators.js'
+import { getAqiCategory, pm25Spike, reading } from './aqiCalculators.js'
 
 // Activity risk factors
 export const ACTIVITY_PROFILES = {
@@ -121,7 +121,8 @@ export function conditionsFor(timeWindow, forecast = []) {
   const worst = known.reduce((a, b) => (b.aqi > a.aqi ? b : a))
   return {
     aqi: worst.aqi,
-    pollutants: { pm2_5: worst.pm2_5, pm10: worst.pm10, o3: worst.o3, no2: worst.no2 },
+    india: worst.india ?? null,
+    pollutants: { pm2_5: worst.pm2_5, pm2_5_avg: worst.pm2_5_avg, pm10: worst.pm10, o3: worst.o3, no2: worst.no2 },
     time: worst.time,
   }
 }
@@ -152,6 +153,7 @@ export function evaluateAirQuality({
 
   const pm25 = reading(pollutants?.pm2_5)
   const o3 = reading(pollutants?.o3)
+  const spike = pm25Spike(pollutants)
   const strenuous = activity === 'running' || activity === 'outdoor_work' || activity === 'child_play'
 
   // One test for the ventilation verdict, the window advice and its words, so they can't disagree
@@ -174,6 +176,15 @@ export function evaluateAirQuality({
     riskLevel = risk
     verdictTitle = title
     verdictHindi = hindi
+  }
+
+  // A warning that overturns a GO also drops the reason that said the air was fine
+  const overturn = (...args) => {
+    if (verdict === 'GO') {
+      reasons.shift()
+      hindiReasons.shift()
+    }
+    decide(...args)
   }
 
   if (act.ventilationConcern) {
@@ -240,7 +251,19 @@ export function evaluateAirQuality({
     const o3Limit = sens.o3Sensitive ? 120 : 180
     if (o3 !== null && o3 >= o3Limit) {
       because(`Ground-level ozone is high (${Math.round(o3)} µg/m³) and irritates the airways.`, `ज़मीनी ओज़ोन अधिक है (${Math.round(o3)} µg/m³), जो सांस की नली में जलन करता है।`)
-      if (verdict === 'GO') decide('LIMIT', 'moderate', 'Caution: Elevated Ozone Levels', 'सावधानी: ओज़ोन स्तर बढ़ा हुआ है')
+      if (verdict === 'GO') overturn('LIMIT', 'moderate', 'Caution: Elevated Ozone Levels', 'सावधानी: ओज़ोन स्तर बढ़ा हुआ है')
+    }
+    if (spike) {
+      because(
+        `PM2.5 has jumped to ${Math.round(spike.now)} µg/m³, from an average of ${Math.round(spike.average)} over the past day. The AQI is slow to show this.`,
+        `PM2.5 अचानक बढ़कर ${Math.round(spike.now)} µg/m³ हो गया है, जबकि पिछले 24 घंटों का औसत ${Math.round(spike.average)} था। AQI में यह देर से दिखता है।`,
+      )
+      // Judged by this hour's air, with the same limits as the AQI itself
+      if (verdict !== 'AVOID' && (spike.aqi > 200 || (spike.aqi > 150 && (sensitivity !== 'general' || strenuous)))) {
+        overturn('AVOID', 'high', 'Sudden PM2.5 Spike — Wait It Out', 'PM2.5 में अचानक उछाल — अभी रुकें')
+      } else if (verdict === 'GO' && spike.aqi > 100) {
+        overturn('LIMIT', 'moderate', 'Caution: Sudden PM2.5 Spike', 'सावधानी: PM2.5 में अचानक उछाल')
+      }
     }
     if (pm25 !== null && pm25 >= 75) {
       because(
@@ -250,6 +273,8 @@ export function evaluateAirQuality({
     }
   }
 
+  // A mask is about the air being breathed now, so a spike counts here too
+  const maskAqi = Math.max(numAqi, spike?.aqi ?? 0)
   let maskRecommendation = {
     required: false,
     type: 'No mask needed',
@@ -257,7 +282,7 @@ export function evaluateAirQuality({
     note: 'The air does not call for a respirator right now.',
     hindiNote: 'इस समय की हवा में मास्क ज़रूरी नहीं है।',
   }
-  if (numAqi > 250) {
+  if (maskAqi > 250) {
     maskRecommendation = {
       required: true,
       type: 'N95, FFP2 or P100 respirator',
@@ -265,7 +290,7 @@ export function evaluateAirQuality({
       note: 'If you must go out, wear a well-fitted respirator with a tight seal.',
       hindiNote: 'यदि बाहर निकलना अनिवार्य हो तो अच्छी तरह फिट होने वाला N95 या FFP2 मास्क लगाएं।',
     }
-  } else if (numAqi > 150 || (numAqi > 100 && sensitivity !== 'general')) {
+  } else if (maskAqi > 150 || (maskAqi > 100 && sensitivity !== 'general')) {
     maskRecommendation = {
       required: true,
       type: 'N95 or FFP2',
@@ -273,7 +298,7 @@ export function evaluateAirQuality({
       note: 'Cloth and surgical masks do not stop fine PM2.5. Use a certified N95 or FFP2.',
       hindiNote: 'कपड़े और सर्जिकल मास्क PM2.5 नहीं रोकते। प्रमाणित N95 या FFP2 मास्क पहनें।',
     }
-  } else if (numAqi > 100 && activity === 'commute') {
+  } else if (maskAqi > 100 && activity === 'commute') {
     maskRecommendation = {
       required: false,
       type: 'N95 optional',

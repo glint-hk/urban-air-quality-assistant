@@ -22,6 +22,23 @@ describe('Air quality data', () => {
     expect(pollutants.o3).toBeNull()
   })
 
+  it('averages the past day for India, and only for India', () => {
+    const all = (v) => hours.map(() => v)
+    const hourly = { time: hours, us_aqi: all(90), pm2_5: hours.map((_, i) => (i < 30 ? 60 : 200)), pm10: all(80), nitrogen_dioxide: all(20), ozone: all(40), carbon_monoxide: all(500) }
+    const data = { current: { time: '2026-11-27T06:15', us_aqi: 90, pm2_5: 200 }, hourly }
+    const india = parseAirQuality({ ...data, timezone: 'Asia/Kolkata' })
+    expect(india.pollutants.pm2_5_avg).toBe(60) // the 24 hours before this one
+    expect(india.india).toMatchObject({ main: 'pm2_5', category: 'Moderately polluted' }) // (23 × 60 + 200) / 24 = 65.8
+    expect(india.forecast[3].india.aqi).toBeGreaterThan(india.india.aqi)
+    expect(parseAirQuality({ ...data, timezone: 'Europe/London' }).india).toBeNull()
+  })
+
+  it('shows no average when too much of the day is missing', () => {
+    const early = { ...answer(), timezone: 'Asia/Kolkata' }
+    early.hourly.pm2_5 = hours.map((_, i) => (i > 14 ? 50 : null))
+    expect(parseAirQuality(early).pollutants.pm2_5_avg).toBeNull()
+  })
+
   it('throws instead of inventing numbers', async () => {
     expect(() => parseAirQuality({ current: { time: '2026-11-26T17:30' } })).toThrow()
     vi.stubGlobal('fetch', async () => ({ ok: false, status: 503 }))
