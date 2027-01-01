@@ -154,6 +154,9 @@ export function evaluateAirQuality({
   const o3 = reading(pollutants?.o3)
   const strenuous = activity === 'running' || activity === 'outdoor_work' || activity === 'child_play'
 
+  // One test for the ventilation verdict, the window advice and its words, so they can't disagree
+  const windows = numAqi <= 50 && (pm25 ?? 0) <= 15 ? 'open' : numAqi <= 90 && (pm25 ?? 0) <= 30 ? 'brief' : 'closed'
+
   const reasons = []
   const hindiReasons = []
   const because = (en, hi) => {
@@ -176,10 +179,10 @@ export function evaluateAirQuality({
   if (act.ventilationConcern) {
     const pmText = pm25 === null ? '' : ` with ${pm25} µg/m³ of PM2.5`
     const pmHindi = pm25 === null ? '' : ` और PM2.5 ${pm25} µg/m³`
-    if (numAqi <= 50 && (pm25 ?? 0) <= 15) {
+    if (windows === 'open') {
       decide('GO', 'low', 'Safe to Ventilate', 'खिड़कियां खोलना सुरक्षित है')
       because('Outdoor air is clean and will freshen the air indoors.', 'बाहर की हवा साफ है और घर की हवा को ताज़ा करेगी।')
-    } else if (numAqi <= 90 && (pm25 ?? 0) <= 30) {
+    } else if (windows === 'brief') {
       decide('LIMIT', 'moderate', 'Brief Airing Only', 'केवल 10-15 मिनट के लिए खिड़की खोलें')
       because('Air quality is borderline. Keep windows open for 10–15 minutes at most.', 'हवा की गुणवत्ता सीमा पर है। खिड़कियां अधिकतम 10-15 मिनट खोलें।')
     } else {
@@ -280,15 +283,22 @@ export function evaluateAirQuality({
     }
   }
 
-  // One test for both the flag and the words, so the card can't contradict itself
-  const openWindows = numAqi <= 60 && (pm25 ?? 0) <= 20
-  const ventilationAdvisory = openWindows
+  const openWindows = windows === 'open'
+  const ventilationAdvisory = windows === 'open'
     ? {
         openWindows,
         action: 'Open Windows for Fresh Air',
         hindiAction: 'ताज़ी हवा के लिए खिड़कियां खोलें',
         details: 'Outdoor air is clean enough to air your rooms for about 30 minutes.',
         hindiDetails: 'बाहर की हवा साफ है। लगभग 30 मिनट खिड़कियां खोल सकते हैं।',
+      }
+    : windows === 'brief'
+    ? {
+        openWindows,
+        action: 'Brief Airing Only',
+        hindiAction: 'थोड़ी देर ही खिड़कियां खोलें',
+        details: 'Open windows for 10–15 minutes at most, then close them.',
+        hindiDetails: 'खिड़कियां अधिकतम 10-15 मिनट खोलें, फिर बंद कर दें।',
       }
     : {
         openWindows,

@@ -100,12 +100,21 @@ describe('Decision Engine - Rule-based Logical Advisory', () => {
   it('never says to open windows while the flag says to keep them closed', () => {
     const { ventilationAdvisory: v } = evaluateAirQuality({ aqi: 55, pollutants: { pm2_5: 28 } })
     expect(v.openWindows).toBe(false)
-    expect(v.action).toContain('Closed')
+    expect(v.action).not.toContain('Open Windows')
   })
 
   it('agrees with the AQI category at its edges', () => {
     expect(evaluateAirQuality({ aqi: 200, activity: 'commute' }).verdict).toBe('LIMIT')
     expect(evaluateAirQuality({ aqi: 201, activity: 'commute' }).verdict).toBe('AVOID')
+  })
+
+  it('gives the same window advice in the verdict and on the card', () => {
+    const card = { GO: 'Open Windows for Fresh Air', LIMIT: 'Brief Airing Only', AVOID: 'Keep Windows Closed' }
+    for (const aqi of [20, 50, 55, 75, 90, 91, 160])
+      for (const pm2_5 of [5, 18, 28, 40]) {
+        const d = evaluateAirQuality({ aqi, activity: 'ventilation', pollutants: { pm2_5 } })
+        expect(d.ventilationAdvisory.action).toBe(card[d.verdict])
+      }
   })
 
   it('has a Hindi version of every reason', () => {
