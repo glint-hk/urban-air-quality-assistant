@@ -87,7 +87,7 @@
   }
 
   .eyebrow {
-    @apply font-mono text-[11px] uppercase text-slate-400;
+    @apply font-mono text-xs uppercase text-slate-400;
     letter-spacing: 0.16em;
   }
   /* Tracking breaks Devanagari conjuncts: Hindi eyebrows use normal spacing and the Hindi sans. */

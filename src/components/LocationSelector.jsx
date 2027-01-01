@@ -1,12 +1,31 @@
 import { useState, useEffect, useRef } from 'react'
-import { MapPin, Search, Navigation, Loader2 } from 'lucide-react'
+import { MapPin, Search, Navigation, Loader2, Bookmark, X } from 'lucide-react'
 import { searchLocations, POPULAR_CITIES } from '../services/airQualityService.js'
+import { getAqiCategory } from '../engine/aqiCalculators.js'
 import { fill } from '../services/translations.js'
 import Card from './Card.jsx'
 
 const samePlace = (a, b) => a?.lat === b.lat && a?.lon === b.lon
 
-export default function LocationSelector({ currentLocation, onSelectLocation, t }) {
+function PlaceChip({ place, on, aqi, onSelect, children }) {
+  return (
+    <span className={`chip rounded-full text-[13px] !px-0 ${on ? 'chip-on' : ''}`}>
+      <button type="button" aria-pressed={on} onClick={onSelect} className={`inline-flex items-center gap-2 min-h-[42px] rounded-full pl-4 ${children ? 'pr-1' : 'pr-4'}`}>
+        {place.name}
+        {Number.isFinite(aqi) && (
+          <span className="inline-flex items-center gap-1.5 tabular-nums text-slate-100">
+            <span className="sr-only">, US AQI</span>
+            <span aria-hidden="true" className="w-2 h-2 rounded-full" style={{ background: getAqiCategory(aqi).color }} />
+            {aqi}
+          </span>
+        )}
+      </button>
+      {children}
+    </span>
+  )
+}
+
+export default function LocationSelector({ currentLocation, onSelectLocation, saved, savePlace, removePlace, aqiAt, t }) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState(null) // null until a search has answered
   const [searching, setSearching] = useState(false)
@@ -86,6 +105,8 @@ export default function LocationSelector({ currentLocation, onSelectLocation, t 
     )
   }
 
+  const aqiOf = (p) => aqiAt[`${p.lat},${p.lon}`]
+  const canSave = !currentLocation.mine && ![...POPULAR_CITIES, ...saved].some((p) => samePlace(currentLocation, p))
   const showList = isOpen && results !== null
   return (
     <Card icon={MapPin} title={t.place} headingId="place-heading">
@@ -126,7 +147,7 @@ export default function LocationSelector({ currentLocation, onSelectLocation, t 
                     className={`px-3.5 py-3 text-sm rounded-xl cursor-pointer flex items-center justify-between gap-3 ${i === active ? 'bg-teal-500/10 text-teal-200' : 'text-slate-200'}`}
                   >
                     <span>{loc.display}</span>
-                    <span className="font-mono text-[11px] text-slate-500">{loc.countryCode}</span>
+                    <span className="font-mono text-xs text-slate-400">{loc.countryCode}</span>
                   </li>
                 ))}
               </ul>
@@ -141,15 +162,36 @@ export default function LocationSelector({ currentLocation, onSelectLocation, t 
         </button>
         {geoError && <p role="alert" className="text-sm text-amber-300 leading-relaxed">{t[geoError]}</p>}
 
+        {canSave && (
+          <button type="button" onClick={savePlace} className="chip w-full min-h-[48px] justify-center rounded-2xl text-sm">
+            <Bookmark className="w-4 h-4 text-teal-500" aria-hidden="true" />
+            {fill(t.savePlace, { place: currentLocation.name })}
+          </button>
+        )}
+
+        {saved.length > 0 && (
+          <div>
+            <p className="eyebrow mb-2.5 mt-1" id="saved-label">{t.savedPlaces}</p>
+            <div className="flex flex-wrap gap-2" role="group" aria-labelledby="saved-label">
+              {saved.map((p) => (
+                <PlaceChip key={`${p.lat},${p.lon}`} place={p} on={samePlace(currentLocation, p)} aqi={aqiOf(p)} onSelect={() => select(p)}>
+                  <button type="button" onClick={() => removePlace(p)} aria-label={fill(t.removePlace, { place: p.name })} className="w-9 h-[42px] inline-flex items-center justify-center rounded-full text-slate-400 hover:text-slate-50">
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </PlaceChip>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div>
           <p className="eyebrow mb-2.5 mt-1" id="popular-label">{t.popularCities}</p>
           <div className="flex flex-wrap gap-2" role="group" aria-labelledby="popular-label">
             {POPULAR_CITIES.map((c) => (
-              <button key={c.name} type="button" aria-pressed={samePlace(currentLocation, c)} onClick={() => select(c)} className={`chip rounded-full text-[13px] ${samePlace(currentLocation, c) ? 'chip-on' : ''}`}>
-                {c.name}
-              </button>
+              <PlaceChip key={c.name} place={c} on={samePlace(currentLocation, c)} aqi={aqiOf(c)} onSelect={() => select(c)} />
             ))}
           </div>
+          <p className="text-[13px] text-slate-400 mt-3">{t.chipNote}</p>
         </div>
       </div>
     </Card>

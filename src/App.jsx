@@ -7,7 +7,7 @@ import BestTimeWindow from './components/BestTimeWindow.jsx'
 import PollutantBreakdown from './components/PollutantBreakdown.jsx'
 import AIAssistantChat from './components/AIAssistantChat.jsx'
 import A11yAnnouncer from './components/A11yAnnouncer.jsx'
-import { POPULAR_CITIES, fetchAirQualityData } from './services/airQualityService.js'
+import { POPULAR_CITIES, fetchAirQualityData, fetchCurrentAqi } from './services/airQualityService.js'
 import { evaluateAirQuality, conditionsFor, clock, hourOf } from './engine/decisionEngine.js'
 import { TRANSLATIONS, fill } from './services/translations.js'
 
@@ -32,11 +32,14 @@ function useSaved(key, fallback, isValid) {
 }
 
 const isPlace = (p) => typeof p?.name === 'string' && Number.isFinite(p.lat) && Number.isFinite(p.lon)
+const MAX_SAVED = 8
 
 export default function App() {
   const [lang, setLang] = useSaved('lang', navigator.language?.startsWith('hi') ? 'hi' : 'en', (v) => v === 'en' || v === 'hi')
   const [highContrast, setHighContrast] = useSaved('contrast', false, (v) => typeof v === 'boolean')
   const [location, setLocation] = useSaved('place', POPULAR_CITIES[0], isPlace)
+  const [saved, setSaved] = useSaved('places', [], (v) => Array.isArray(v) && v.length <= MAX_SAVED && v.every(isPlace))
+  const [aqiAt, setAqiAt] = useState({}) // 'lat,lon' -> US AQI now, for the places to pick from
   const [announcement, setAnnouncement] = useState('')
   const [sensitivity, setSensitivity] = useState('general')
   const [activity, setActivity] = useState('general_outdoor')
@@ -74,6 +77,21 @@ export default function App() {
     }
   }, [location.lat, location.lon, attempt])
 
+  // The numbers on the place buttons are an extra: without them the buttons still work
+  useEffect(() => {
+    const controller = new AbortController()
+    const places = [...POPULAR_CITIES, ...saved]
+    const load = () => fetchCurrentAqi(places, controller.signal)
+      .then((all) => setAqiAt(Object.fromEntries(places.map((p, i) => [`${p.lat},${p.lon}`, all[i]]))))
+      .catch((err) => { if (!controller.signal.aborted) console.warn('Place readings could not be loaded:', err.message) })
+    load()
+    const timer = setInterval(load, REFRESH_MS)
+    return () => {
+      clearInterval(timer)
+      controller.abort()
+    }
+  }, [saved])
+
   const data = air.status === 'ready' ? air.data : null
 
   const planned = useMemo(() => (data ? conditionsFor(timeWindow, data.forecast) : null), [data, timeWindow])
@@ -95,6 +113,15 @@ export default function App() {
   const spoken = decision && `${place}. US AQI ${decision.aqi}. ${conditions.india ? `${t.indiaAqi} ${conditions.india.aqi}. ` : ''}${t.verdicts[decision.verdict]}: ${lang === 'hi' ? decision.verdictHindi : decision.verdictTitle}`
   useEffect(() => { if (spoken) setAnnouncement(spoken) }, [spoken])
   const announce = useCallback((msg) => setAnnouncement(msg), [])
+
+  const savePlace = () => {
+    setSaved((list) => [...list, location].slice(-MAX_SAVED))
+    announce(fill(t.placeSaved, { place }))
+  }
+  const removePlace = (p) => {
+    setSaved((list) => list.filter((x) => x.lat !== p.lat || x.lon !== p.lon))
+    announce(fill(t.placeRemoved, { place: p.name }))
+  }
 
   const advisorContext = useMemo(
     () => decision && {
@@ -118,7 +145,7 @@ export default function App() {
       <main id="main-content" tabIndex={-1} className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-5 sm:space-y-6 focus:outline-none">
         <div className="grid grid-cols-1 lg:grid-cols-12 lg:grid-rows-[auto_1fr] gap-5 sm:gap-6 items-start">
           {/* On phones the order is place, verdict, profile: the answer comes before the fine-tuning */}
-          <div className="lg:col-span-5 lg:row-start-1"><LocationSelector currentLocation={location} onSelectLocation={setLocation} t={t} /></div>
+          <div className="lg:col-span-5 lg:row-start-1"><LocationSelector currentLocation={location} onSelectLocation={setLocation} {...{ saved, savePlace, removePlace, aqiAt, t }} /></div>
           <div className="lg:col-span-7 lg:row-start-1 lg:row-span-2 space-y-5 sm:space-y-6" aria-busy={air.status === 'loading'}>
             {air.status === 'loading' && <VerdictSkeleton text={fill(t.loading, { place })} />}
             {air.status === 'failed' && <VerdictUnavailable t={t} place={place} onRetry={() => setAttempt((n) => n + 1)} />}

@@ -56,6 +56,20 @@ export async function searchLocations(query, signal) {
   }
 }
 
+/** The US AQI right now for several places, in one request. A place without a reading is null. */
+export async function fetchCurrentAqi(places, signal) {
+  if (!places.length) return []
+  const params = new URLSearchParams({ latitude: places.map((p) => p.lat).join(), longitude: places.map((p) => p.lon).join(), current: 'us_aqi' })
+  const timeout = AbortSignal.timeout(10_000)
+  const res = await fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?${params}`, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout })
+  if (!res.ok) throw new Error(`Open-Meteo returned status ${res.status}`)
+  const found = [await res.json()].flat() // one place comes back on its own, several as a list
+  return places.map((_, i) => {
+    const aqi = reading(found[i]?.current?.us_aqi)
+    return aqi === null ? null : Math.round(aqi)
+  })
+}
+
 const round1 = (v) => {
   const n = reading(v)
   return n === null ? null : Math.round(n * 10) / 10

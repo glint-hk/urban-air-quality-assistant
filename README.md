@@ -2,8 +2,7 @@
 
 > **A personal air-quality advisor for city residents.** Answers real-world questions like *"Should I go for a run now?"*, *"Is it safe to open the windows?"*, or *"When's the best time today to take my kid to the park?"*
 
-[![CI / Automated Verification](https://github.com/hrishikeshkumar/urban-air-quality-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/hrishikeshkumar/urban-air-quality-assistant/actions)
-[![License: MIT](https://img.shields.io/badge/License-MIT-teal.svg)](LICENSE)
+[![CI / Automated Verification](https://github.com/glint-hk/urban-air-quality-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/glint-hk/urban-air-quality-assistant/actions)
 
 ---
 
@@ -15,7 +14,7 @@ Rapid urbanization and seasonal smog episodes leave millions of urban residents 
 - An AQI of 130 is moderate for a healthy adult on a brief walk, but potentially dangerous for an asthmatic individual doing vigorous cardiovascular training.
 - Opening apartment windows during temperature inversions traps toxic fine particulate inside homes.
 
-**VayuVani** bridges this gap by translating raw environmental sensor readings into **hyper-personalized, clinical-grade daily verdicts** (`GO`, `LIMIT`, `AVOID`) tailored to the user's specific medical sensitivity, planned activity exertion level, and time of day.
+**VayuVani** bridges this gap by translating raw environmental sensor readings into **personal daily verdicts** (`GO`, `LIMIT`, `AVOID`) tailored to the user's specific medical sensitivity, planned activity exertion level, and time of day.
 
 ---
 
@@ -123,7 +122,7 @@ npm run build
 
 ```bash
 # 1. Clone repository
-git clone https://github.com/hrishikeshkumar/urban-air-quality-assistant.git
+git clone https://github.com/glint-hk/urban-air-quality-assistant.git
 cd urban-air-quality-assistant
 
 # 2. Install dependencies

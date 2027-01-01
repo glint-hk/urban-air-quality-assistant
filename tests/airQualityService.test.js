@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { parseAirQuality, fetchAirQualityData } from '../src/services/airQualityService.js'
+import { parseAirQuality, fetchAirQualityData, fetchCurrentAqi } from '../src/services/airQualityService.js'
 
 const hours = Array.from({ length: 48 }, (_, i) => `2026-11-${26 + Math.floor(i / 24)}T${String(i % 24).padStart(2, '0')}:00`)
 const answer = (current = {}) => ({
@@ -43,5 +43,22 @@ describe('Air quality data', () => {
     expect(() => parseAirQuality({ current: { time: '2026-11-26T17:30' } })).toThrow()
     vi.stubGlobal('fetch', async () => ({ ok: false, status: 503 }))
     await expect(fetchAirQualityData(1, 2)).rejects.toThrow('503')
+  })
+})
+
+describe('Readings for several places', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  const reply = (body) => vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => body })))
+  const places = [{ lat: 1, lon: 2 }, { lat: 3, lon: 4 }]
+
+  it('asks once, keeps the order, and leaves a missing reading empty', async () => {
+    reply([{ current: { us_aqi: 41.6 } }, { current: { us_aqi: null } }])
+    expect(await fetchCurrentAqi(places)).toEqual([42, null])
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(new URL(fetch.mock.calls[0][0]).searchParams.get('latitude')).toBe('1,3')
+  })
+  it('handles the single answer for one place', async () => {
+    reply({ current: { us_aqi: 90 } })
+    expect(await fetchCurrentAqi(places.slice(0, 1))).toEqual([90])
   })
 })

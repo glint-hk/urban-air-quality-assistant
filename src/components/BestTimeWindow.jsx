@@ -14,6 +14,7 @@ export default function BestTimeWindow({ bestTimeWindow: best, forecast, t, lang
       </Card>
     )
   }
+  const bestAt = forecast.findIndex((f) => f.time === best.rawTime)
   const top = Math.max(100, ...forecast.map((f) => f.aqi))
   return (
     <Card
@@ -25,7 +26,7 @@ export default function BestTimeWindow({ bestTimeWindow: best, forecast, t, lang
       <p className="text-[15px] text-slate-300 leading-relaxed mb-5">{hi ? best.hindiAdvice : best.advice}</p>
       <p className="eyebrow mb-3">{t.nextHours} · US AQI</p>
       {/* The same data as a list for screen readers; the bars are the picture of it */}
-      <ol className="flex items-end gap-[3px] sm:gap-1 h-32">
+      <ol className="flex items-end gap-[3px] sm:gap-1.5 h-44">
         {forecast.map((f, i) => {
           const h = hourOf(f.time)
           const cat = getAqiCategory(f.aqi)
@@ -34,13 +35,13 @@ export default function BestTimeWindow({ bestTimeWindow: best, forecast, t, lang
           return (
             <li key={f.time} title={label} className="group flex-1 h-full flex flex-col justify-end items-center min-w-0">
               <span className="sr-only">{label}</span>
-              <span aria-hidden="true" className={`font-mono text-[10px] mb-1 transition-opacity ${isBest ? 'text-teal-300' : 'text-slate-400 opacity-0 group-hover:opacity-100'}`}>{f.aqi}</span>
+              <span aria-hidden="true" className={`text-xs tabular-nums mb-1.5 whitespace-nowrap transition-opacity ${isBest ? 'text-teal-300 font-semibold' : `text-slate-400 ${i % 3 === 0 && Math.abs(i - bestAt) > 2 ? '' : 'opacity-0 group-hover:opacity-100'}`}`}>{f.aqi}</span>
               <span
                 aria-hidden="true"
-                className={`w-full rounded-t-[4px] transition-opacity ${isBest ? 'outline outline-2 outline-offset-2 outline-teal-400' : 'opacity-75 group-hover:opacity-100'}`}
-                style={{ height: `${Math.max(4, (f.aqi / top) * 72)}%`, background: cat.level === 6 ? '#BE3A63' : cat.color }}
+                className={`w-full rounded-md transition-opacity ${isBest ? 'outline outline-2 outline-offset-2 outline-teal-400' : 'opacity-85 group-hover:opacity-100'}`}
+                style={{ height: `${Math.max(4, (f.aqi / top) * 72)}%`, background: `linear-gradient(180deg, ${cat.level === 6 ? '#BE3A63' : cat.color}, color-mix(in srgb, ${cat.level === 6 ? '#BE3A63' : cat.color} 32%, #15161b))` }}
               />
-              <span aria-hidden="true" className={`font-mono text-[10px] mt-1.5 h-4 ${isBest ? 'text-teal-300' : 'text-slate-500'}`}>{i % 3 === 0 ? short(h) : ''}</span>
+              <span aria-hidden="true" className={`text-xs mt-2 h-4 whitespace-nowrap ${isBest ? 'text-teal-300' : 'text-slate-500'}`}>{i % 3 === 0 ? short(h) : ''}</span>
             </li>
           )
         })}

@@ -26,7 +26,7 @@ export default function PollutantBreakdown({ pollutants, t }) {
             <div key={id} className="rounded-2xl border border-slate-800 bg-slate-950/50 p-4">
               <div className="flex items-baseline justify-between gap-3">
                 <h3 className="text-sm font-medium text-slate-200">{name}</h3>
-                <p className="shrink-0 tabular-nums"><span className="text-lg font-semibold text-slate-50">{known ? value : '—'}</span> <span className="text-[11px] text-slate-400">µg/m³</span></p>
+                <p className="shrink-0 tabular-nums"><span className="text-lg font-semibold text-slate-50">{known ? value : '—'}</span> <span className="text-xs text-slate-400">µg/m³</span></p>
               </div>
               <p className="text-[13px] text-slate-400 mt-1 leading-snug">{effect}</p>
               {/* The tick at one third is the guideline */}
